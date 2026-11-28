@@ -32,6 +32,18 @@ vi.mock('../components/Layout', () => ({
     default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
+// #1945: AdventCalendarPage now also calls useFeatureFlags(), which internally fires its own
+// fetch('/api/v1/features') via react-query — mocked out the same way RacesPage.test.tsx:68-70
+// already does for the same hook, rather than wrapping renderPage() in a QueryClientProvider:
+// a real useQuery call here would need to go through the exact same global `fetch` stub each
+// test below queues with ordered mockResolvedValueOnce()s for the advent-specific endpoints,
+// consuming one of those slots out of order and breaking every call-count/sequence assertion.
+// isEnabled() always returns false here (not RacesPage's true) so advent_unlock_all_doors stays
+// off and the door grid's date-based lock state below is exercised unchanged.
+vi.mock('../hooks/useFeatureFlags', () => ({
+    useFeatureFlags: () => ({ flags: {}, loaded: true, isEnabled: () => false }),
+}));
+
 import AdventCalendarPage from './AdventCalendarPage';
 
 const STORAGE_KEY = 'utanvega_advent_calendar_2026';
