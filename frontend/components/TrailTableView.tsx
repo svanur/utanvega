@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
     TableSortLabel, Paper, Typography, Chip, IconButton, Tooltip, Stack, Button,
@@ -193,9 +193,6 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                     '&:last-child td': { border: 0 },
                                     bgcolor: idx % 2 === 1 ? 'action.hover' : 'transparent',
                                 }}
-                                tabIndex={0}
-                                role="link"
-                                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/trails/${trail.slug}`); } }}
                                 onClick={() => navigate(`/trails/${trail.slug}`)}
                             >
                                 <TableCell padding="checkbox" onClick={e => e.stopPropagation()}>
@@ -213,7 +210,9 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                         <Stack spacing={0.5}>
                                             <Stack direction="row" alignItems="center" spacing={0.5}>
                                                 <Typography variant="body2" fontWeight={700} noWrap sx={{ maxWidth: 200 }}>
-                                                    {trail.name}
+                                                    <RouterLink to={`/trails/${trail.slug}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'inherit' }}>
+                                                        {trail.name}
+                                                    </RouterLink>
                                                 </Typography>
                                                 {trail.youtubeUrl && (
                                                     <Button
