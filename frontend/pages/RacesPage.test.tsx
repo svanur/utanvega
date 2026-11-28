@@ -774,37 +774,58 @@ describe('RacesPage list view shows a "Registration opens" chip for NotStarted s
         expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
-    // Review round 3 (PR #1936): the chip is now checked as its own top-level branch, ahead of
-    // the registrationUrl-gated Register button — it must render regardless of what distances
-    // happens to be, so that the chip and the Register button stay mutually exclusive "for free"
-    // (round 1's bug) without the chip depending on distances content at all (a NotStarted edition
-    // with no races on file yet still needs the chip, not a Register button pointing nowhere useful).
-    it('shows the chip, not the Register button, when NotStarted and distances is null', async () => {
+    // Review round 4 (PR #1936): back to gating the chip on isAllUnavailableForRegistration(distances)
+    // (round 2's approach) — round 3's unconditional top branch broke a Series race whose own
+    // per-race RegistrationOpensMinutesBeforeRace window had already opened while the edition-level
+    // registrationStatus was still NotStarted (EditionStatusHelpers.cs:103-126): that race's
+    // distances entry reads as available, so isAllUnavailableForRegistration is false and distances
+    // null/empty — never having had a chance to read as "all unavailable" — must fall through to the
+    // Register-button branch exactly as #1601 intended, not show the opens-chip.
+    it('shows the Register button, not the chip, when NotStarted and distances is null', async () => {
         mockEvents.current = [makeNotStartedEvent({ distances: null })];
         renderRacesPage('/events');
 
-        await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
-        expect(screen.queryByText('Register')).toBeNull();
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
-    it('shows the chip, not the Register button, when NotStarted and distances is empty', async () => {
+    it('shows the Register button, not the chip, when NotStarted and distances is empty', async () => {
         mockEvents.current = [makeNotStartedEvent({ distances: [] })];
         renderRacesPage('/events');
 
-        await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
-        expect(screen.queryByText('Register')).toBeNull();
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
     // Review round 3 (PR #1936): an org can set a NotStarted edition's opening date before it has
     // published the registration link itself — the chip previously lived behind
     // `registrationUrl && ...`, so a null registrationUrl hid it even though registrationOpens was
-    // known. The chip must render independently of registrationUrl.
+    // known. The chip must render independently of registrationUrl, as long as distances still
+    // reads as all-unavailable (the default fixture here: a single NotStarted distance).
     it('shows the chip even when registrationUrl is not yet set (Bug 2 regression guard)', async () => {
         mockEvents.current = [makeNotStartedEvent({ registrationUrl: null })];
         renderRacesPage('/events');
 
         await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
         expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    // Review round 4 (PR #1936): the Series-race scenario that round 3's unconditional chip broke —
+    // the edition-level registrationStatus is still NotStarted (with registrationOpens set), but
+    // this particular race's own distance entry is Available (its per-race registration window has
+    // already opened per RegistrationOpensMinutesBeforeRace). isAllUnavailableForRegistration must
+    // read false here, so the chip must stay out of the way and the Register button must render.
+    it('shows the Register button, not the chip, for a Series race whose own distance is Available despite edition-level NotStarted', async () => {
+        mockEvents.current = [makeNotStartedEvent({
+            distances: [
+                { label: '10 km', ticketStatus: 'NotStarted' },
+                { label: '21 km', ticketStatus: 'Available' },
+            ],
+        })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 });
 

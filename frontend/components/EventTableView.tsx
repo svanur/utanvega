@@ -527,12 +527,18 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                     {/* Links */}
                                     <TableCell align="center">
                                         <Stack alignItems="center" spacing={0.5}>
-                                            {/* #1926 review round 3: the opens-chip is its own top-level branch, checked before the
-                                                registrationUrl-gated chain below — an org can set a NotStarted edition's opening date
-                                                before it has published the registration link itself, and the chip must still show even
-                                                though registrationUrl is still null (the chain below would otherwise fall through to the
-                                                resultsUrl/null branch and show nothing). */}
-                                            {event.registrationStatus === 'NotStarted' && event.registrationOpens ? (
+                                            {/* #1926 review round 4: the opens-chip's gate is isAllUnavailableForRegistration(distances)
+                                                — same as round 2 — but deliberately does NOT require event.registrationUrl, unlike the
+                                                registrationUrl-gated chain below. Two reasons that must both hold:
+                                                (a) an org can set a NotStarted edition's opening date before publishing the
+                                                    registration link itself (round 3's bug — registrationUrl would otherwise gate it out);
+                                                (b) a Series race can have its own RegistrationOpensMinutesBeforeRace window already open
+                                                    (EditionStatusHelpers.cs:103-126) even while the edition-level registrationStatus is
+                                                    still NotStarted — that race's distances entry won't read as unavailable, so
+                                                    isAllUnavailableForRegistration is false and this chip correctly stays out of the way
+                                                    of that race's own working Register button (round 3's unconditional top branch broke
+                                                    this). */}
+                                            {isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens ? (
                                                 <Chip
                                                     label={t('races.registrationOpensOn', { date: formatNextDate(event.registrationOpens.slice(0, 10), t) })}
                                                     size="small"
@@ -592,7 +598,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                 </Button>
                                             )}
                                             {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl &&
-                                                !(event.registrationStatus === 'NotStarted' && event.registrationOpens) && (
+                                                !(isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens) && (
                                                 <Typography variant="body2" color="text.secondary">—</Typography>
                                             )}
                                         </Stack>

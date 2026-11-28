@@ -244,26 +244,30 @@ describe('EventTableView shows a "Registration opens" chip for NotStarted status
         expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
-    // Review round 3 (PR #1936): the chip is now checked as its own top-level branch, ahead of
-    // the registrationUrl-gated chain — it must render regardless of what distances happens to be,
-    // so the chip and Register button stay mutually exclusive "for free" (round 1's bug) without
-    // the chip depending on distances content at all.
-    it('shows the chip, not the Register button, when NotStarted and distances is null', () => {
+    // Review round 4 (PR #1936): back to gating the chip on isAllUnavailableForRegistration(distances)
+    // (round 2's approach) — round 3's unconditional top branch broke a Series race whose own
+    // per-race RegistrationOpensMinutesBeforeRace window had already opened while the edition-level
+    // registrationStatus was still NotStarted (EditionStatusHelpers.cs:103-126): that race's
+    // distances entry reads as available, so isAllUnavailableForRegistration is false and distances
+    // null — never having had a chance to read as "all unavailable" — must fall through to the
+    // Register-button branch exactly as #1601 intended, not show the opens-chip.
+    it('shows the Register button, not the chip, when NotStarted and distances is null', () => {
         renderTable([makeEvent({
             registrationStatus: 'NotStarted',
             registrationOpens: '2026-12-10T00:00:00Z',
             distances: null,
         })]);
 
-        expect(screen.getByText(/Registration opens/)).not.toBeNull();
-        expect(screen.queryByText('Register')).toBeNull();
+        expect(screen.getByText('Register')).not.toBeNull();
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
     // Review round 3 (PR #1936): an org can set a NotStarted edition's opening date before it has
     // published the registration link itself — the chip previously lived behind
     // `event.registrationUrl && ...`, so a null registrationUrl hid it even though
-    // registrationOpens was known. The chip must render independently of registrationUrl, and the
-    // column's "—" placeholder must not show up alongside it.
+    // registrationOpens was known. The chip must render independently of registrationUrl, as long
+    // as distances still reads as all-unavailable (the fixture here: a single NotStarted distance),
+    // and the column's "—" placeholder must not show up alongside it.
     it('shows the chip even when registrationUrl is not yet set (Bug 2 regression guard)', () => {
         const { container } = renderTable([makeEvent({
             registrationStatus: 'NotStarted',
@@ -280,6 +284,25 @@ describe('EventTableView shows a "Registration opens" chip for NotStarted status
         const cells = container.querySelectorAll('tbody tr td');
         const linksCell = cells[cells.length - 1];
         expect(linksCell.textContent).not.toContain('—');
+    });
+
+    // Review round 4 (PR #1936): the Series-race scenario that round 3's unconditional chip broke —
+    // the edition-level registrationStatus is still NotStarted (with registrationOpens set), but
+    // this particular race's own distance entry is Available (its per-race registration window has
+    // already opened per RegistrationOpensMinutesBeforeRace). isAllUnavailableForRegistration must
+    // read false here, so the chip must stay out of the way and the Register button must render.
+    it('shows the Register button, not the chip, for a Series race whose own distance is Available despite edition-level NotStarted', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            distances: [
+                { label: '10 km', ticketStatus: 'NotStarted' },
+                { label: '21 km', ticketStatus: 'Available' },
+            ],
+        })]);
+
+        expect(screen.getByText('Register')).not.toBeNull();
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 });
 

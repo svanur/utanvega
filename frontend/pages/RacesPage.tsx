@@ -1606,13 +1606,16 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                     }
                                     leftActions={
                                         <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
-                                            {/* #1926 (review round 3): the opens-box is checked first, independently of
-                                                comp.registrationUrl — an org can set a NotStarted edition's opening date before it has
-                                                published the registration link itself, and this box must still show even when
-                                                registrationUrl is still null. This also keeps it mutually exclusive with the register
-                                                box below "for free": whichever branch of this ternary fires is the only one that renders,
-                                                so neither needs isAllUnavailableForRegistration to agree with the other (round 1's bug). */}
-                                            {comp.registrationStatus === 'NotStarted' && comp.registrationOpens ? (
+                                            {/* #1926 (review round 4): the opens-box's gate is isAllUnavailableForRegistration(distances)
+                                                — same as round 2 — but deliberately does NOT require comp.registrationUrl, unlike the
+                                                register box below. Two reasons that must both hold: (a) an org can set a NotStarted
+                                                edition's opening date before publishing the registration link itself (round 3's bug);
+                                                (b) a Series race can have its own RegistrationOpensMinutesBeforeRace window already open
+                                                (EditionStatusHelpers.cs:103-126) even while the edition-level registrationStatus is still
+                                                NotStarted — that race's distances entry won't read as unavailable, so
+                                                isAllUnavailableForRegistration is false and this box correctly stays out of the way of
+                                                that race's own working register box (round 3's unconditional top branch broke this). */}
+                                            {isAllUnavailableForRegistration(comp.distances) && comp.registrationStatus === 'NotStarted' && comp.registrationOpens ? (
                                                 <Box
                                                     sx={{
                                                         flex: 1,
@@ -1749,15 +1752,20 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                                         <Chip label={t('races.statusUpcoming')} size="small" color="info" sx={{ height: 18, fontSize: '0.65rem' }} />
                                                     )}
                                                 </Stack>
-                                                {(comp.registrationUrl || comp.organizerWebsite || comp.resultsUrl || (comp.galleries?.length ?? 0) > 0 || comp.youtubeUrl || (comp.registrationStatus === 'NotStarted' && comp.registrationOpens)) && (
+                                                {(comp.registrationUrl || comp.organizerWebsite || comp.resultsUrl || (comp.galleries?.length ?? 0) > 0 || comp.youtubeUrl || (isAllUnavailableForRegistration(comp.distances) && comp.registrationStatus === 'NotStarted' && comp.registrationOpens)) && (
                                                     <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap" justifyContent="flex-end">
-                                                        {/* #1926 (review round 3): the opens-chip is checked first, independently of
-                                                            comp.registrationUrl — an org can set a NotStarted edition's opening date
-                                                            before it has published the registration link itself, and the chip must still
-                                                            show even when registrationUrl is still null. This also keeps it mutually
-                                                            exclusive with the Register button below "for free": whichever branch of this
-                                                            ternary fires is the only one that renders (round 1's bug). */}
-                                                        {comp.registrationStatus === 'NotStarted' && comp.registrationOpens ? (
+                                                        {/* #1926 (review round 4): the opens-chip's gate is isAllUnavailableForRegistration(distances)
+                                                            — same as round 2 — but deliberately does NOT require comp.registrationUrl,
+                                                            unlike the Register button below. Two reasons that must both hold: (a) an org
+                                                            can set a NotStarted edition's opening date before publishing the registration
+                                                            link itself (round 3's bug); (b) a Series race can have its own
+                                                            RegistrationOpensMinutesBeforeRace window already open
+                                                            (EditionStatusHelpers.cs:103-126) even while the edition-level
+                                                            registrationStatus is still NotStarted — that race's distances entry won't read
+                                                            as unavailable, so isAllUnavailableForRegistration is false and this chip
+                                                            correctly stays out of the way of that race's own working Register button
+                                                            (round 3's unconditional top branch broke this). */}
+                                                        {isAllUnavailableForRegistration(comp.distances) && comp.registrationStatus === 'NotStarted' && comp.registrationOpens ? (
                                                             <Chip
                                                                 label={t('races.registrationOpensOn', { date: formatNextDate(comp.registrationOpens.slice(0, 10), t) })}
                                                                 size="small"
