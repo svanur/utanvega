@@ -827,6 +827,40 @@ describe('RacesPage list view shows a "Registration opens" chip for NotStarted s
         await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
         expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
+
+    // #1937: the block above only ever exercised the always-visible card chip. SwipeableCard
+    // (components/SwipeableCard.tsx:126-153) doesn't mount leftActions into the DOM until the card
+    // is actually swiped past LEFT_THRESHOLD (60px) — this drives that swipe via the
+    // `swipeable-card-surface` test id (SwipeableCard.test.tsx covers SwipeableCard's own mount
+    // mechanics in isolation) and asserts the same "Registration opens" chip (RacesPage.tsx:1618)
+    // renders inside the revealed leftActions slot, not just the card's own always-visible copy.
+    it('shows the "Registration opens" chip inside the swipe-reveal leftActions slot', async () => {
+        mockEvents.current = [makeNotStartedEvent()];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+
+        // Before swiping, only the always-visible card chip (RacesPage.tsx:1770) has rendered —
+        // the leftActions copy (RacesPage.tsx:1635) isn't in the DOM yet because SwipeableCard
+        // hasn't mounted it.
+        expect(screen.getAllByText(/Registration opens/)).toHaveLength(1);
+
+        const surfaces = screen.getAllByTestId('swipeable-card-surface');
+        expect(surfaces.length).toBeGreaterThan(0);
+        const surface = surfaces[0];
+
+        act(() => {
+            fireEvent.touchStart(surface, { touches: [{ clientX: 200, clientY: 0 }] });
+            // deltaX = 130 - 200 = -70, past the 60px LEFT_THRESHOLD.
+            fireEvent.touchMove(surface, { touches: [{ clientX: 130, clientY: 0 }] });
+            fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 130, clientY: 0 }] });
+        });
+
+        // After the swipe, both the always-visible chip and the newly-mounted leftActions chip
+        // are present — the second match is the swipe-reveal slot this test targets.
+        await waitFor(() => expect(screen.getAllByText(/Registration opens/)).toHaveLength(2));
+        expect(screen.queryByText('Register')).toBeNull();
+    });
 });
 
 // #1664: PR #1661's list-card redesign incidentally fixed a pre-existing regression where the
