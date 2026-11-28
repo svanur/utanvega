@@ -278,7 +278,12 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                                         <RouterLink
                                             to={`/trails/${trail.slug}`}
                                             state={linkState}
-                                            onClick={e => e.stopPropagation()}
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                if (Math.abs(swipeOffset) >= 10 || quickViewOpen) {
+                                                    e.preventDefault();
+                                                }
+                                            }}
                                             style={{ color: 'inherit', textDecoration: 'inherit' }}
                                         >
                                             {trail.name}
@@ -305,7 +310,12 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                                             <RouterLink
                                                 to={`/trails/${trail.slug}`}
                                                 state={linkState}
-                                                onClick={e => e.stopPropagation()}
+                                                onClick={e => {
+                                                    e.stopPropagation();
+                                                    if (Math.abs(swipeOffset) >= 10 || quickViewOpen) {
+                                                        e.preventDefault();
+                                                    }
+                                                }}
                                                 style={{ color: 'inherit', textDecoration: 'inherit' }}
                                             >
                                                 {trail.name}

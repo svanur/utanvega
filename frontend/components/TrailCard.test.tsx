@@ -8,7 +8,7 @@
 // actual regression risk of wrapping part of the CardActionArea in a nested link) still works.
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter, UNSAFE_createMemoryHistory as createMemoryHistory } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import i18n from 'i18next';
@@ -159,5 +159,43 @@ describe('TrailCard swipe/quick-view click suppression is unaffected by the name
         fireEvent.click(link);
 
         expect(pushSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // vercel[bot] review on PR #1940: the name link's own onClick only called
+    // e.stopPropagation(), not e.preventDefault() — so a click landing on the name link while
+    // mid-swipe or with quick-view already open still navigated via RouterLink's own default
+    // behavior, bypassing the exact suppression handleClick enforces for the rest of the card.
+    it('clicking the name link while mid-swipe (offset >= 10) does not navigate', () => {
+        const { container, pushSpy } = renderCardWithHistorySpy(makeTrail({ slug: 'esjan', name: 'Esjan' }));
+
+        const actionArea = container.querySelector('.MuiCardActionArea-root') as HTMLElement;
+        fireEvent.touchStart(actionArea, { touches: [{ clientX: 100, clientY: 100 }] });
+        fireEvent.touchMove(actionArea, { touches: [{ clientX: 150, clientY: 100 }] });
+
+        const link = container.querySelector('a[href="/trails/esjan"]') as HTMLAnchorElement;
+        fireEvent.click(link);
+
+        expect(pushSpy).not.toHaveBeenCalled();
+
+        fireEvent.touchEnd(actionArea);
+    });
+
+    it('clicking the name link while quick-view is open (long-press triggered) does not navigate', () => {
+        vi.useFakeTimers();
+        const { container, pushSpy } = renderCardWithHistorySpy(makeTrail({ slug: 'esjan', name: 'Esjan' }));
+
+        const actionArea = container.querySelector('.MuiCardActionArea-root') as HTMLElement;
+        fireEvent.touchStart(actionArea, { touches: [{ clientX: 100, clientY: 100 }] });
+        act(() => {
+            vi.advanceTimersByTime(600); // triggers handleLongPress -> setQuickViewOpen(true)
+        });
+        vi.useRealTimers();
+
+        const link = container.querySelector('a[href="/trails/esjan"]') as HTMLAnchorElement;
+        fireEvent.click(link);
+
+        expect(pushSpy).not.toHaveBeenCalled();
+
+        fireEvent.touchEnd(actionArea);
     });
 });
