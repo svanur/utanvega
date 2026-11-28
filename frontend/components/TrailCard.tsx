@@ -263,7 +263,15 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                 onTouchMove={disableGestures ? undefined : handleTouchMove}
                 onTouchEnd={disableGestures ? undefined : handleTouchEnd}
             >
-                <CardActionArea onClick={handleClick} sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}>
+                {/*
+                    #1942: component="div" instead of the native <button> CardActionArea renders
+                    by default — the trail-name RouterLink (#1938) and the YouTube anchor below are
+                    real <a> elements, and an <a> nested inside a <button> is invalid HTML. MUI's
+                    ButtonBase (which CardActionArea wraps) already restores role="button",
+                    tabIndex=0, and Enter/Space keyboard activation for any non-button, non-href
+                    `component` override, so no manual keydown handler is needed here.
+                */}
+                <CardActionArea component="div" onClick={handleClick} sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}>
                     <CardContent sx={{ display: 'flex', flexDirection: 'column', flex: 1, ...(compact ? { p: 1.5, '&:last-child': { pb: 1.5 } } : {}), pr: 6 }}>
                         {/* 1st row: activity icon + Trail name + favorite/ticked */}
                         <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1}>

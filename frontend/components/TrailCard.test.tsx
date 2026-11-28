@@ -132,6 +132,66 @@ describe('TrailCard trail name renders as a real anchor, not click-only (#1938)'
     });
 });
 
+describe('TrailCard CardActionArea does not nest <a> inside a <button> (#1942)', () => {
+    it('non-compact: no <a> is a descendant of a <button> anywhere in the card', () => {
+        const { container } = renderCard(makeTrail({ slug: 'esjan', name: 'Esjan', youtubeUrl: 'https://youtube.com/watch?v=abc' }));
+
+        const anchors = container.querySelectorAll('a');
+        expect(anchors.length).toBeGreaterThan(0);
+        anchors.forEach(anchor => {
+            expect(anchor.closest('button')).toBeNull();
+        });
+    });
+
+    it('compact: no <a> is a descendant of a <button> anywhere in the card', () => {
+        const { container } = renderCard(makeTrail({ slug: 'esjan', name: 'Esjan', youtubeUrl: 'https://youtube.com/watch?v=abc' }), { compact: true });
+
+        const anchors = container.querySelectorAll('a');
+        expect(anchors.length).toBeGreaterThan(0);
+        anchors.forEach(anchor => {
+            expect(anchor.closest('button')).toBeNull();
+        });
+    });
+
+    it('CardActionArea itself renders as a <div>, not a native <button>', () => {
+        const { container } = renderCard(makeTrail({ slug: 'esjan', name: 'Esjan' }));
+
+        const actionArea = container.querySelector('.MuiCardActionArea-root') as HTMLElement;
+        expect(actionArea.tagName).toBe('DIV');
+    });
+
+    it('CardActionArea keeps role="button" and tabIndex=0 so keyboard focus/activation is not worse than the native button it replaced', () => {
+        const { container } = renderCard(makeTrail({ slug: 'esjan', name: 'Esjan' }));
+
+        const actionArea = container.querySelector('.MuiCardActionArea-root') as HTMLElement;
+        expect(actionArea.getAttribute('role')).toBe('button');
+        expect(actionArea.getAttribute('tabindex')).toBe('0');
+    });
+
+    it('pressing Enter on the focused CardActionArea navigates (MUI ButtonBase keyboard activation)', () => {
+        const { container, pushSpy } = renderCardWithHistorySpy(makeTrail({ slug: 'esjan', name: 'Esjan' }));
+
+        const actionArea = container.querySelector('.MuiCardActionArea-root') as HTMLElement;
+        actionArea.focus();
+        fireEvent.keyDown(actionArea, { key: 'Enter' });
+
+        expect(pushSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('the favorite-star IconButton stays a sibling of CardActionArea, not nested inside it', () => {
+        const { container } = renderCard(makeTrail({ slug: 'esjan', name: 'Esjan' }));
+
+        const actionArea = container.querySelector('.MuiCardActionArea-root') as HTMLElement;
+        const favoriteButtons = container.querySelectorAll('button');
+        // The favorite star is the only remaining native <button> on the card now that
+        // CardActionArea itself is a <div> — confirm it sits outside, not inside, actionArea.
+        expect(favoriteButtons.length).toBeGreaterThan(0);
+        favoriteButtons.forEach(button => {
+            expect(actionArea.contains(button)).toBe(false);
+        });
+    });
+});
+
 describe('TrailCard swipe/quick-view click suppression is unaffected by the name link (#1938)', () => {
     it('clicking the card body (not the name link) while mid-swipe does not navigate (handleClick\'s pre-existing guard)', () => {
         const { container, pushSpy } = renderCardWithHistorySpy(makeTrail({ slug: 'esjan', name: 'Esjan' }));
