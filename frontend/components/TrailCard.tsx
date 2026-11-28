@@ -31,7 +31,7 @@ import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import ShareIcon from '@mui/icons-material/Share';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import VideocamIcon from '@mui/icons-material/Videocam';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Trail } from '../hooks/useTrails';
 import { useLocalize } from '../utils/localize';
@@ -275,7 +275,14 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                                         fontWeight="bold"
                                         sx={{ fontSize: '0.85rem', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}
                                     >
-                                        {trail.name}
+                                        <RouterLink
+                                            to={`/trails/${trail.slug}`}
+                                            state={linkState}
+                                            onClick={e => e.stopPropagation()}
+                                            style={{ color: 'inherit', textDecoration: 'inherit' }}
+                                        >
+                                            {trail.name}
+                                        </RouterLink>
                                     </Typography>
                                     <Box display="flex" alignItems="center" gap={0.25}>
                                         {trail.youtubeUrl && (
@@ -295,7 +302,14 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                                             <Box sx={{ color: 'text.secondary', pt: 0.3, flexShrink: 0 }}>{getActivityIcon(trail.activityType)}</Box>
                                         </Tooltip>
                                         <Typography variant="subtitle1" component="div" fontWeight="bold" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: { xs: 'normal', sm: 'nowrap' } }}>
-                                            {trail.name}
+                                            <RouterLink
+                                                to={`/trails/${trail.slug}`}
+                                                state={linkState}
+                                                onClick={e => e.stopPropagation()}
+                                                style={{ color: 'inherit', textDecoration: 'inherit' }}
+                                            >
+                                                {trail.name}
+                                            </RouterLink>
                                         </Typography>
                                     </Stack>
                                     <Box display="flex" alignItems="center" gap={0.5}>

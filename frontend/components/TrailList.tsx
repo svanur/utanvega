@@ -74,7 +74,7 @@ import { getActivePresets } from '../utils/filterPresets';
 import TrailSlotMachine from './TrailSlotMachine';
 import { toUserFriendlyFetchError } from '../utils/apiErrors';
 import { trackViewModeChange } from '../utils/analytics';
-import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation, Link as RouterLink } from 'react-router-dom';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { useEvents } from '../hooks/useEvents';
 import { isOngoingPastDayTwo, resolveCarouselSortDate } from '../utils/eventUtils';
@@ -1420,7 +1420,8 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                         {discoveryTab === 'races' && !competitionsLoading && upcomingCompetitions.map(comp => (
                             <Card
                                 key={comp.id}
-                                onClick={() => navigate(`/events/${comp.slug}`)}
+                                component={RouterLink}
+                                to={`/events/${comp.slug}`}
                                 sx={{
                                     minWidth: 200,
                                     maxWidth: 260,
@@ -1428,6 +1429,9 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                                     cursor: 'pointer',
                                     flexShrink: 0,
                                     transition: 'transform 0.15s',
+                                    textDecoration: 'none',
+                                    color: 'inherit',
+                                    display: 'block',
                                     '&:hover': { transform: 'translateY(-2px)' },
                                 }}
                             >
