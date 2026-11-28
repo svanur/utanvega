@@ -17,6 +17,7 @@ import Layout from '../components/Layout';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { API_URL } from '../hooks/useTrails';
 import { useAdventCalendar, isDoorUnlocked } from '../hooks/useAdventCalendar';
+import { useFeatureFlags } from '../hooks/useFeatureFlags';
 
 interface AdventCalendarPageProps {
     mode: PaletteMode;
@@ -51,6 +52,10 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
     const isIcelandic = i18n.language.startsWith('is');
 
     const { email, setEmail, clearEmail, markWon, hasWon } = useAdventCalendar();
+    // Staging-only override (#1945): default false here, not the hook's own default of true —
+    // an absent/uncached flag must never be mistaken for "unlock everything".
+    const { isEnabled } = useFeatureFlags();
+    const overrideActive = isEnabled('advent_unlock_all_doors', false);
 
     const [tab, setTab] = useState<'calendar' | 'rules'>('calendar');
     const [selectedDay, setSelectedDay] = useState<number | null>(null);
@@ -77,7 +82,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
     }, []);
 
     const handleDoorClick = (day: number) => {
-        if (!isDoorUnlocked(day)) return;
+        if (!(isDoorUnlocked(day) || overrideActive)) return;
         setSelectedDay(day);
         setEmailDraft(email ?? '');
         setEmailError(false);
@@ -192,7 +197,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
 
                     <Grid container spacing={1.5}>
                         {Array.from({ length: DOOR_COUNT }, (_, i) => i + 1).map(day => {
-                            const unlocked = isDoorUnlocked(day);
+                            const unlocked = isDoorUnlocked(day) || overrideActive;
                             const won = hasWon(day);
                             return (
                                 <Grid item xs={3} sm={2} md={2} key={day}>
