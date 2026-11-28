@@ -154,6 +154,7 @@ export default function SwipeableCard({
 
             {/* Card — slides with touch */}
             <Box
+                data-testid="swipeable-card-surface"
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
