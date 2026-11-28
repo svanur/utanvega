@@ -38,10 +38,18 @@ vi.mock('../components/Layout', () => ({
 // a real useQuery call here would need to go through the exact same global `fetch` stub each
 // test below queues with ordered mockResolvedValueOnce()s for the advent-specific endpoints,
 // consuming one of those slots out of order and breaking every call-count/sequence assertion.
-// isEnabled() always returns false here (not RacesPage's true) so advent_unlock_all_doors stays
-// off and the door grid's date-based lock state below is exercised unchanged.
+//
+// Tester review round 3: a static `isEnabled: () => false` fixed the CI crash but left the PR's
+// actual new logic (`isDoorUnlocked(day) || overrideActive`) with zero coverage — no test ever
+// flipped the flag true. mockEnabledFlags is a mutable Set, toggled per-test, rather than a
+// hardcoded name check — same toggleable-mock shape as CompetitionDetailPage.test.tsx:115-120 uses
+// for its own event_weather_forecast-swap suite. Defaults to empty (every flag off, including
+// advent_unlock_all_doors) so the existing date-based-lock tests below are unaffected.
+const { mockEnabledFlags } = vi.hoisted(() => ({
+    mockEnabledFlags: { current: new Set<string>() },
+}));
 vi.mock('../hooks/useFeatureFlags', () => ({
-    useFeatureFlags: () => ({ flags: {}, loaded: true, isEnabled: () => false }),
+    useFeatureFlags: () => ({ flags: {}, loaded: true, isEnabled: (name: string) => mockEnabledFlags.current.has(name) }),
 }));
 
 import AdventCalendarPage from './AdventCalendarPage';
@@ -81,6 +89,7 @@ async function openDoor(day: number) {
 describe('AdventCalendarPage door grid + quiz (#1876)', () => {
     beforeEach(() => {
         localStorage.clear();
+        mockEnabledFlags.current = new Set();
         // Only Date is faked (not setTimeout/setInterval) so @testing-library/react's findBy*/
         // waitFor polling — which itself relies on real timers — keeps working; a plain
         // vi.useFakeTimers() with no `toFake` filter would also stub those and hang every
@@ -192,6 +201,26 @@ describe('AdventCalendarPage door grid + quiz (#1876)', () => {
         expect(JSON.parse(shareCall[1].body)).toEqual({ day: 1, email: 'runner@example.com' });
 
         openSpy.mockRestore();
+    });
+
+    // #1945 (Tester round 3): the staging-only override unlocks every door regardless of real
+    // date, but a day already won still takes precedence and renders CheckIcon, not the day number.
+    it('advent_unlock_all_doors override unlocks every door, but a won day still shows CheckIcon', () => {
+        mockEnabledFlags.current = new Set(['advent_unlock_all_doors']);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ email: null, won: { 3: true } }));
+
+        renderPage();
+
+        const wonDoor = screen.getByRole('button', { name: doorAriaName('doorAriaWon', 3) });
+        expect(wonDoor.querySelector('[data-testid="CheckIcon"]')).not.toBeNull();
+        expect((wonDoor as HTMLButtonElement).disabled).toBe(false);
+
+        for (let day = 1; day <= 24; day++) {
+            if (day === 3) continue; // the won day, asserted separately above
+            const btn = screen.getByRole('button', { name: doorAriaName('doorAriaOpen', day) });
+            expect((btn as HTMLButtonElement).disabled).toBe(false);
+            expect(btn.querySelector('[data-testid="LockIcon"]')).toBeNull();
+        }
     });
 
     // #1882 review follow-up: a failed GET was cached as `questions[day] = null` forever, so
