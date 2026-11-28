@@ -527,7 +527,19 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                     {/* Links */}
                                     <TableCell align="center">
                                         <Stack alignItems="center" spacing={0.5}>
-                                            {event.registrationUrl && event.daysUntil != null && event.daysUntil >= 0 && isRegistrationRequired(event.registrationStatus) ? (
+                                            {/* #1926 review round 3: the opens-chip is its own top-level branch, checked before the
+                                                registrationUrl-gated chain below — an org can set a NotStarted edition's opening date
+                                                before it has published the registration link itself, and the chip must still show even
+                                                though registrationUrl is still null (the chain below would otherwise fall through to the
+                                                resultsUrl/null branch and show nothing). */}
+                                            {event.registrationStatus === 'NotStarted' && event.registrationOpens ? (
+                                                <Chip
+                                                    label={t('races.registrationOpensOn', { date: formatNextDate(event.registrationOpens.slice(0, 10), t) })}
+                                                    size="small"
+                                                    color="info"
+                                                    variant="outlined"
+                                                />
+                                            ) : event.registrationUrl && event.daysUntil != null && event.daysUntil >= 0 && isRegistrationRequired(event.registrationStatus) ? (
                                                 isAllSoldOut(event.distances) ? (
                                                     <Chip
                                                         label={t('races.ticketStatus.SoldOut', 'Sold out')}
@@ -535,16 +547,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                         color="error"
                                                         variant="outlined"
                                                     />
-                                                ) : isAllUnavailableForRegistration(event.distances) ? (
-                                                    event.registrationStatus === 'NotStarted' && event.registrationOpens ? (
-                                                        <Chip
-                                                            label={t('races.registrationOpensOn', { date: formatNextDate(event.registrationOpens.slice(0, 10), t) })}
-                                                            size="small"
-                                                            color="info"
-                                                            variant="outlined"
-                                                        />
-                                                    ) : null
-                                                ) : (
+                                                ) : isAllUnavailableForRegistration(event.distances) ? null : (
                                                     <Button
                                                         size="small"
                                                         variant="contained"
@@ -588,7 +591,8 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                     360°
                                                 </Button>
                                             )}
-                                            {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl && (
+                                            {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl &&
+                                                !(event.registrationStatus === 'NotStarted' && event.registrationOpens) && (
                                                 <Typography variant="body2" color="text.secondary">—</Typography>
                                             )}
                                         </Stack>

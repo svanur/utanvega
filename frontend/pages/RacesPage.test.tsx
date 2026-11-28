@@ -774,24 +774,37 @@ describe('RacesPage list view shows a "Registration opens" chip for NotStarted s
         expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
-    // Review round 1 (PR #1936): with distances null/empty, isAllUnavailableForRegistration
-    // returns false regardless of registrationStatus, so a NotStarted edition with no races yet
-    // falls into the Register-button branch, not the chip branch — the two must stay mutually
-    // exclusive instead of two independently-gated conditions that can both fire at once.
-    it('shows the Register button, not the chip, when NotStarted but distances is null (mutual exclusion regression guard)', async () => {
+    // Review round 3 (PR #1936): the chip is now checked as its own top-level branch, ahead of
+    // the registrationUrl-gated Register button — it must render regardless of what distances
+    // happens to be, so that the chip and the Register button stay mutually exclusive "for free"
+    // (round 1's bug) without the chip depending on distances content at all (a NotStarted edition
+    // with no races on file yet still needs the chip, not a Register button pointing nowhere useful).
+    it('shows the chip, not the Register button, when NotStarted and distances is null', async () => {
         mockEvents.current = [makeNotStartedEvent({ distances: null })];
         renderRacesPage('/events');
 
-        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
-        expect(screen.queryByText(/Registration opens/)).toBeNull();
+        await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
+        expect(screen.queryByText('Register')).toBeNull();
     });
 
-    it('shows the Register button, not the chip, when NotStarted but distances is empty (mutual exclusion regression guard)', async () => {
+    it('shows the chip, not the Register button, when NotStarted and distances is empty', async () => {
         mockEvents.current = [makeNotStartedEvent({ distances: [] })];
         renderRacesPage('/events');
 
-        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
-        expect(screen.queryByText(/Registration opens/)).toBeNull();
+        await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    // Review round 3 (PR #1936): an org can set a NotStarted edition's opening date before it has
+    // published the registration link itself — the chip previously lived behind
+    // `registrationUrl && ...`, so a null registrationUrl hid it even though registrationOpens was
+    // known. The chip must render independently of registrationUrl.
+    it('shows the chip even when registrationUrl is not yet set (Bug 2 regression guard)', async () => {
+        mockEvents.current = [makeNotStartedEvent({ registrationUrl: null })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
+        expect(screen.queryByText('Register')).toBeNull();
     });
 });
 

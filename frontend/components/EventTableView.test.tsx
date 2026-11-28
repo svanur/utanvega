@@ -244,19 +244,42 @@ describe('EventTableView shows a "Registration opens" chip for NotStarted status
         expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 
-    // Review round 1 (PR #1936): isAllUnavailableForRegistration(null/[]) is false regardless of
-    // registrationStatus, so a NotStarted edition with no races yet must fall into the Register
-    // branch, not the chip branch — locks in the ternary-chain structure RacesPage.tsx was fixed
-    // to mirror.
-    it('shows the Register button, not the chip, when NotStarted but distances is null (mutual exclusion regression guard)', () => {
+    // Review round 3 (PR #1936): the chip is now checked as its own top-level branch, ahead of
+    // the registrationUrl-gated chain — it must render regardless of what distances happens to be,
+    // so the chip and Register button stay mutually exclusive "for free" (round 1's bug) without
+    // the chip depending on distances content at all.
+    it('shows the chip, not the Register button, when NotStarted and distances is null', () => {
         renderTable([makeEvent({
             registrationStatus: 'NotStarted',
             registrationOpens: '2026-12-10T00:00:00Z',
             distances: null,
         })]);
 
-        expect(screen.getByText('Register')).not.toBeNull();
-        expect(screen.queryByText(/Registration opens/)).toBeNull();
+        expect(screen.getByText(/Registration opens/)).not.toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    // Review round 3 (PR #1936): an org can set a NotStarted edition's opening date before it has
+    // published the registration link itself — the chip previously lived behind
+    // `event.registrationUrl && ...`, so a null registrationUrl hid it even though
+    // registrationOpens was known. The chip must render independently of registrationUrl, and the
+    // column's "—" placeholder must not show up alongside it.
+    it('shows the chip even when registrationUrl is not yet set (Bug 2 regression guard)', () => {
+        const { container } = renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            registrationUrl: null,
+            distances: [{ label: '10 km', ticketStatus: 'NotStarted' }],
+        })]);
+
+        expect(screen.getByText(/Registration opens/)).not.toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+        // The "—" placeholder (shown when there's nothing else to render in the Links cell) must
+        // not show up alongside the chip — scoped to the Links cell itself (the last <td>) since
+        // the unrelated distance-to-user column also renders its own "—" when GPS is unavailable.
+        const cells = container.querySelectorAll('tbody tr td');
+        const linksCell = cells[cells.length - 1];
+        expect(linksCell.textContent).not.toContain('—');
     });
 });
 
