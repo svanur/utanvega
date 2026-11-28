@@ -387,6 +387,7 @@ public class GetEventsQueryHandler : IRequestHandler<GetEventsQuery, List<EventS
                 AnyEditionNeedsReview: request.IncludeHidden && editionsForCalc.Any(ed => ed.NeedsReview),
                 AnyEditionUnconfirmed: request.IncludeHidden && editionsForCalc.Any(ed => ed.Status == EditionStatus.Unconfirmed),
                 RegistrationCloses: relevantEdition?.RegistrationCloses,
+                RegistrationOpens: relevantEdition?.RegistrationOpens,
                 RecentlyCompletedSeriesRace: recentlyCompletedSeriesRace,
                 LocationType: e.Location?.Type.ToString()
             );

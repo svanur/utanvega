@@ -82,6 +82,10 @@ public record EventSummaryDto(
     // RegistrationStatus string — lets the frontend gate UI (e.g. the resale link) on "has
     // registration actually closed" without re-deriving it from RegistrationStatus alone.
     DateTime? RegistrationCloses = null,
+    // #1926: raw registration open instant for the relevant edition, mirroring RegistrationCloses
+    // above — lets the events-list UI show "Registration opens <date>" for a NotStarted edition
+    // instead of rendering nothing, the same chip CompetitionDetailPage already shows (#1863).
+    DateTime? RegistrationOpens = null,
     // #1244: Series-only. The most recent individual race (across editionsForCalc, not just the
     // relevant edition) that finished within the last 3 days — independent of whether the season
     // edition as a whole still reads as "ongoing" (see isOngoingPastDayTwo on the frontend). Null

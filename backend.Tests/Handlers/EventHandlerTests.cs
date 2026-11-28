@@ -2032,6 +2032,41 @@ public class EventHandlerTests : IDisposable
         Assert.Equal(registrationCloses, dto.RegistrationCloses);
     }
 
+    // #1926 review round 3: EventSummaryDto previously had no RegistrationOpens property at all —
+    // GetEventsQuery's `new EventSummaryDto(...)` call never passed one, so the frontend's
+    // registrationOpens field (typed on EventDto but never populated by the real API) was dead
+    // against production data. Mirrors the RegistrationCloses round-trip test above.
+    [Fact]
+    public async Task GetEvents_RegistrationOpens_RoundTripsFromEditionToDto()
+    {
+        var ev = CreateTestEvent();
+        var futureDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30));
+        var registrationOpens = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        var edition = new EventEdition
+        {
+            Id = Guid.NewGuid(),
+            EventId = ev.Id,
+            Year = futureDate.Year,
+            Date = futureDate,
+            RegistrationStatus = RegistrationStatus.NotStarted,
+            RegistrationOpens = registrationOpens,
+        };
+
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            ctx.EventEditions.Add(edition);
+            await ctx.SaveChangesAsync();
+        }
+
+        using var queryCtx = _factory.CreateContext();
+        var handler = new GetEventsQueryHandler(queryCtx, _scheduleEngine);
+        var result = await handler.Handle(new GetEventsQuery(), CancellationToken.None);
+
+        var dto = Assert.Single(result);
+        Assert.Equal(registrationOpens, dto.RegistrationOpens);
+    }
+
     // ─── GetEventQuery (by slug) ───
 
     [Fact]

@@ -69,6 +69,7 @@ function makeEvent(overrides: Partial<EventSummary> = {}): EventSummary {
         distances: [{ label: '10 km', ticketStatus: null }],
         registrationUrl: 'https://example.com/register',
         registrationStatus: 'Open',
+        registrationOpens: null,
         registrationCloses: null,
         resultsUrl: null,
         galleries: [],
@@ -176,6 +177,132 @@ describe('EventTableView Register button respects per-race NotStarted ticketStat
         renderTable([makeEvent({ distances: [] })]);
 
         expect(screen.getByText('Register')).not.toBeNull();
+    });
+});
+
+// #1926: the Links cell rendered nothing (null) for a NotStarted-status edition whose distances
+// are therefore all NotStarted (isAllUnavailableForRegistration true) — the visitor had no idea
+// registration was coming, only that it wasn't open yet. Mirrors CompetitionDetailPage's #1863 chip.
+describe('EventTableView shows a "Registration opens" chip for NotStarted status (#1926)', () => {
+    it('shows the chip when registrationStatus is NotStarted and registrationOpens is set', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            distances: [{ label: '10 km', ticketStatus: 'NotStarted' }],
+        })]);
+
+        expect(screen.getByText(/Registration opens/)).not.toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    it('renders nothing when registrationStatus is NotStarted but registrationOpens is null (regression guard)', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: null,
+            distances: [{ label: '10 km', ticketStatus: 'NotStarted' }],
+        })]);
+
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    it('does not show the chip for Open status, unchanged from before #1926', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'Open',
+            registrationOpens: '2026-12-10T00:00:00Z',
+        })]);
+
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+        expect(screen.getByText('Register')).not.toBeNull();
+    });
+
+    it('does not show the chip for Closed status, unchanged from before #1926', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'Closed',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            distances: [{ label: '10 km', ticketStatus: 'Closed' }],
+        })]);
+
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    it('does not show the chip for NotRequired status, unchanged from before #1926', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'NotRequired',
+            registrationOpens: '2026-12-10T00:00:00Z',
+        })]);
+
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    it('does not show the chip for Invitational status, unchanged from before #1926', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'Invitational',
+            registrationOpens: '2026-12-10T00:00:00Z',
+        })]);
+
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    // Review round 4 (PR #1936): back to gating the chip on isAllUnavailableForRegistration(distances)
+    // (round 2's approach) — round 3's unconditional top branch broke a Series race whose own
+    // per-race RegistrationOpensMinutesBeforeRace window had already opened while the edition-level
+    // registrationStatus was still NotStarted (EditionStatusHelpers.cs:103-126): that race's
+    // distances entry reads as available, so isAllUnavailableForRegistration is false and distances
+    // null — never having had a chance to read as "all unavailable" — must fall through to the
+    // Register-button branch exactly as #1601 intended, not show the opens-chip.
+    it('shows the Register button, not the chip, when NotStarted and distances is null', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            distances: null,
+        })]);
+
+        expect(screen.getByText('Register')).not.toBeNull();
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    // Review round 3 (PR #1936): an org can set a NotStarted edition's opening date before it has
+    // published the registration link itself — the chip previously lived behind
+    // `event.registrationUrl && ...`, so a null registrationUrl hid it even though
+    // registrationOpens was known. The chip must render independently of registrationUrl, as long
+    // as distances still reads as all-unavailable (the fixture here: a single NotStarted distance),
+    // and the column's "—" placeholder must not show up alongside it.
+    it('shows the chip even when registrationUrl is not yet set (Bug 2 regression guard)', () => {
+        const { container } = renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            registrationUrl: null,
+            distances: [{ label: '10 km', ticketStatus: 'NotStarted' }],
+        })]);
+
+        expect(screen.getByText(/Registration opens/)).not.toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+        // The "—" placeholder (shown when there's nothing else to render in the Links cell) must
+        // not show up alongside the chip — scoped to the Links cell itself (the last <td>) since
+        // the unrelated distance-to-user column also renders its own "—" when GPS is unavailable.
+        const cells = container.querySelectorAll('tbody tr td');
+        const linksCell = cells[cells.length - 1];
+        expect(linksCell.textContent).not.toContain('—');
+    });
+
+    // Review round 4 (PR #1936): the Series-race scenario that round 3's unconditional chip broke —
+    // the edition-level registrationStatus is still NotStarted (with registrationOpens set), but
+    // this particular race's own distance entry is Available (its per-race registration window has
+    // already opened per RegistrationOpensMinutesBeforeRace). isAllUnavailableForRegistration must
+    // read false here, so the chip must stay out of the way and the Register button must render.
+    it('shows the Register button, not the chip, for a Series race whose own distance is Available despite edition-level NotStarted', () => {
+        renderTable([makeEvent({
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            distances: [
+                { label: '10 km', ticketStatus: 'NotStarted' },
+                { label: '21 km', ticketStatus: 'Available' },
+            ],
+        })]);
+
+        expect(screen.getByText('Register')).not.toBeNull();
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
     });
 });
 
