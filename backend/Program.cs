@@ -1643,7 +1643,7 @@ app.MapPost("/api/v1/admin/trails/classify-terrain", [Authorize(Policy = "AdminO
 .WithName("ClassifyTerrain");
 
 // --- Feature Flags ---
-app.MapGet("/api/v1/features", async (UtanvegaDbContext context, IMemoryCache cache) =>
+app.MapGet("/api/v1/features", async (UtanvegaDbContext context, IMemoryCache cache, AdventTestOverride adventTestOverride) =>
 {
     var flags = await cache.GetOrCreateAsync("feature_flags", async entry =>
     {
@@ -1652,7 +1652,15 @@ app.MapGet("/api/v1/features", async (UtanvegaDbContext context, IMemoryCache ca
             .AsNoTracking()
             .ToDictionaryAsync(f => f.Name, f => f.Enabled);
     });
-    return Results.Ok(flags);
+
+    // advent_unlock_all_doors (#1945) is read live from the AdventTestOverride singleton on every
+    // request, not merged into the cached/DB-backed dictionary above — it must never be 5-minute
+    // cached or persisted to the FeatureFlags table.
+    var response = new Dictionary<string, bool>(flags!);
+    if (adventTestOverride.UnlockAllDoors)
+        response["advent_unlock_all_doors"] = true;
+
+    return Results.Ok(response);
 })
 .WithName("GetFeatureFlags");
 
