@@ -1655,8 +1655,12 @@ app.MapGet("/api/v1/features", async (UtanvegaDbContext context, IMemoryCache ca
 
     // advent_unlock_all_doors (#1945) is read live from the AdventTestOverride singleton on every
     // request, not merged into the cached/DB-backed dictionary above — it must never be 5-minute
-    // cached or persisted to the FeatureFlags table.
+    // cached or persisted to the FeatureFlags table. Stripping the key here first (regardless of
+    // adventTestOverride.UnlockAllDoors) closes off a DB row literally named "advent_unlock_all_doors"
+    // ever leaking through unguarded by AdventTestOverride.IsProduction() — the live singleton value
+    // always wins, never a same-named admin-writable DB row.
     var response = new Dictionary<string, bool>(flags!);
+    response.Remove("advent_unlock_all_doors");
     if (adventTestOverride.UnlockAllDoors)
         response["advent_unlock_all_doors"] = true;
 

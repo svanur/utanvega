@@ -88,6 +88,28 @@ public class FeatureFlagsEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task UnlockAllDoors_DbRowNamedTheSame_Production_DoesNotLeakThroughAsTrue()
+    {
+        // Tester review round 1: a DB-backed FeatureFlag row literally named "advent_unlock_all_doors"
+        // must not bypass AdventTestOverride.IsProduction() — the live singleton always wins over
+        // whatever the admin-writable FeatureFlags table says, in both directions.
+        SetEnv("ASPNETCORE_ENVIRONMENT", "Production");
+        SetEnv("ADVENT_UNLOCK_ALL_DOORS", "true");
+        using var factory = new TestWebApplicationFactory();
+        using (var db = factory.CreateDbContext())
+        {
+            db.FeatureFlags.Add(new FeatureFlag { Name = "advent_unlock_all_doors", Enabled = true });
+            db.SaveChanges();
+        }
+
+        var response = await factory.CreateClient().GetAsync("/api/v1/features");
+        response.EnsureSuccessStatusCode();
+        var flags = await response.Content.ReadFromJsonAsync<Dictionary<string, bool>>();
+
+        Assert.False(flags!.GetValueOrDefault("advent_unlock_all_doors"));
+    }
+
+    [Fact]
     public async Task UnlockAllDoors_True_MergesAlongsideDbBackedFlags_WithoutReplacingThem()
     {
         SetEnv("ASPNETCORE_ENVIRONMENT", "Staging");
