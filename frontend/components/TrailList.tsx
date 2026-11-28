@@ -24,6 +24,7 @@ import {
     Tooltip,
     Skeleton,
     Card,
+    CardActionArea,
     CardContent,
     Stack,
     Autocomplete,
@@ -1420,53 +1421,49 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                         {discoveryTab === 'races' && !competitionsLoading && upcomingCompetitions.map(comp => (
                             <Card
                                 key={comp.id}
-                                component={RouterLink}
-                                to={`/events/${comp.slug}`}
                                 sx={{
                                     minWidth: 200,
                                     maxWidth: 260,
                                     scrollSnapAlign: 'start',
-                                    cursor: 'pointer',
                                     flexShrink: 0,
                                     transition: 'transform 0.15s',
-                                    textDecoration: 'none',
-                                    color: 'inherit',
-                                    display: 'block',
                                     '&:hover': { transform: 'translateY(-2px)' },
                                 }}
                             >
-                                <CardContent sx={{ py: 1.5, px: 2, '&:last-child': { pb: 1.5 } }}>
-                                    <Typography variant="subtitle2" noWrap fontWeight="bold">
-                                        {loc(comp.name, comp.nameEn) ?? comp.name}
-                                    </Typography>
-                                    {locationsPageEnabled && comp.locationName && (
-                                        <Typography variant="caption" color="text.secondary" noWrap>
-                                            📍 {comp.locationName}
+                                <CardActionArea component={RouterLink} to={`/events/${comp.slug}`}>
+                                    <CardContent sx={{ py: 1.5, px: 2, '&:last-child': { pb: 1.5 } }}>
+                                        <Typography variant="subtitle2" noWrap fontWeight="bold">
+                                            {loc(comp.name, comp.nameEn) ?? comp.name}
                                         </Typography>
-                                    )}
-                                    <Box display="flex" gap={0.5} mt={0.5} flexWrap="wrap">
-                                        {comp.daysUntil != null && comp.daysUntil >= 0 && (
-                                            <Chip
-                                                label={isOngoingPastDayTwo(comp.daysUntil, comp.displayDate, comp.endDisplayDate)
-                                                    ? t('races.ongoing')
-                                                    : comp.daysUntil === 0
-                                                    ? t('races.today')
-                                                    : t('races.daysUntil', { count: comp.daysUntil })}
-                                                size="small"
-                                                color={comp.daysUntil <= 7 ? 'error' : comp.daysUntil <= 30 ? 'warning' : 'success'}
-                                                sx={{ fontSize: '0.65rem', height: 20 }}
-                                            />
+                                        {locationsPageEnabled && comp.locationName && (
+                                            <Typography variant="caption" color="text.secondary" noWrap>
+                                                📍 {comp.locationName}
+                                            </Typography>
                                         )}
-                                        {comp.editionCount > 0 && (
-                                            <Chip
-                                                label={t('races.editionCount', { count: comp.editionCount })}
-                                                size="small"
-                                                variant="outlined"
-                                                sx={{ fontSize: '0.65rem', height: 20 }}
-                                            />
-                                        )}
-                                    </Box>
-                                </CardContent>
+                                        <Box display="flex" gap={0.5} mt={0.5} flexWrap="wrap">
+                                            {comp.daysUntil != null && comp.daysUntil >= 0 && (
+                                                <Chip
+                                                    label={isOngoingPastDayTwo(comp.daysUntil, comp.displayDate, comp.endDisplayDate)
+                                                        ? t('races.ongoing')
+                                                        : comp.daysUntil === 0
+                                                        ? t('races.today')
+                                                        : t('races.daysUntil', { count: comp.daysUntil })}
+                                                    size="small"
+                                                    color={comp.daysUntil <= 7 ? 'error' : comp.daysUntil <= 30 ? 'warning' : 'success'}
+                                                    sx={{ fontSize: '0.65rem', height: 20 }}
+                                                />
+                                            )}
+                                            {comp.editionCount > 0 && (
+                                                <Chip
+                                                    label={t('races.editionCount', { count: comp.editionCount })}
+                                                    size="small"
+                                                    variant="outlined"
+                                                    sx={{ fontSize: '0.65rem', height: 20 }}
+                                                />
+                                            )}
+                                        </Box>
+                                    </CardContent>
+                                </CardActionArea>
                             </Card>
                         ))}
                     </Box>
