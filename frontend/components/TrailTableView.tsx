@@ -128,6 +128,8 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
         { field: 'length', label: t('trail.distance'), align: 'right' },
         { field: 'elevationGain', label: t('trail.gain'), align: 'right' },
         { field: 'elevationLoss', label: t('trail.loss'), align: 'right' },
+        { field: 'difficulty', label: t('trail.difficulty') },
+        { field: 'activityType', label: t('trail.activity') },
     ];
 
     return (
@@ -248,6 +250,20 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                         <Typography variant="body2">{Math.round(trail.elevationLoss)} m</Typography>
                                     </Stack>
                                 </TableCell>
+                                <TableCell>
+                                    {trail.difficulty ? (
+                                        <Chip label={t(`difficulty.${trail.difficulty.toLowerCase()}`, { defaultValue: trail.difficulty })} size="small" color={getDifficultyColor(trail.difficulty)} sx={{ height: 18, fontSize: '0.65rem' }} />
+                                    ) : (
+                                        <Typography variant="body2" color="text.secondary">—</Typography>
+                                    )}
+                                </TableCell>
+                                <TableCell>
+                                    {trail.activityType ? (
+                                        <Chip icon={getActivityIcon(trail.activityType)} label={t(`trail.activityType.${trail.activityType}`, { defaultValue: trail.activityType })} size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
+                                    ) : (
+                                        <Typography variant="body2" color="text.secondary">—</Typography>
+                                    )}
+                                </TableCell>
                                 <TableCell align="right">
                                     <Typography variant="body2" color="text.secondary" noWrap>
                                         {estimateDuration(trail.length, trail.elevationGain, trail.activityType) ?? '—'}
@@ -280,7 +296,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                     })}
                     {sortedTrails.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                            <TableCell colSpan={10} align="center" sx={{ py: 4 }}>
                                 <Typography color="text.secondary">{t('home.noTrailsFound', 'No trails found')}</Typography>
                             </TableCell>
                         </TableRow>
