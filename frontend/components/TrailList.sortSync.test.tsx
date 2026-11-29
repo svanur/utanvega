@@ -72,28 +72,37 @@ const { DEFAULT_FILTERS, mockTrailsState } = vi.hoisted(() => {
     };
     return {
         DEFAULT_FILTERS: defaultFilters,
-        // userLocation stays null for every test in this file — every scenario below is the
-        // "no geolocation" fallback path (table defaults to 'name', not 'distance').
-        mockTrailsState: { trails: [] as unknown[] },
+        mockTrailsState: {
+            trails: [] as unknown[],
+            // Both reassigned on every render by the mocked useTrails below, to the live setState
+            // functions of *this* mount — lets a test drive "geolocation resolves" or "the user
+            // picked a different sort in list view" without needing real UI interactions for either.
+            setUserLocation: null as ((loc: { lat: number; lng: number } | null) => void) | null,
+            setFilters: null as ((updater: (f: typeof defaultFilters) => typeof defaultFilters) => void) | null,
+        },
     };
 });
 
-// Unlike TrailList.test.tsx's static mock, filters/setFilters here are real React state local to
-// each useTrails() call — the component under test drives it exactly like the real hook would, so
-// the viewMode<->sort derivation effects in TrailList.tsx actually run and settle.
+// Unlike TrailList.test.tsx's static mock, filters/setFilters (and, for the #1952 review fixes,
+// userLocation/setUserLocation) here are real React state local to each useTrails() call — the
+// component under test drives it exactly like the real hook would, so the viewMode<->sort
+// derivation effects in TrailList.tsx, and the geolocation-resolve effect, actually run and settle.
 vi.mock('../hooks/useTrails', () => ({
     ALL_ACTIVITY_TYPES: ['TrailRunning', 'Running', 'Hiking', 'Cycling', 'FunRun', 'ObstacleCourse', 'CrossCountryRun'],
     DEFAULT_FILTERS,
     useTrendingTrails: () => ({ trending: [] }),
     useTrails: () => {
         const [filters, setFilters] = React.useState({ ...DEFAULT_FILTERS });
+        const [userLocation, setUserLocation] = React.useState<{ lat: number; lng: number } | null>(null);
+        mockTrailsState.setFilters = setFilters;
+        mockTrailsState.setUserLocation = setUserLocation;
         return {
             trails: mockTrailsState.trails,
             loading: false,
             refreshing: false,
             refresh: vi.fn(),
             error: null,
-            userLocation: null,
+            userLocation,
             locationDenied: false,
             requestLocation: vi.fn(),
             searchQuery: '',
@@ -229,4 +238,88 @@ describe('TrailList table-view sort <-> URL sync (#1948)', () => {
             expect(history.location.search).toContain(`sort=${legacyValue}`);
         }
     );
+});
+
+// #1952 review round 1: both bugs below need geolocation to resolve *after* mount (the mock's
+// userLocation starts null and is flipped via mockTrailsState.setUserLocation, the same shape the
+// real browser geolocation callback would produce) — the original TrailList.sortSync.test.tsx
+// mock hardcoded userLocation: null for the hook's whole lifetime, so neither was reachable there.
+describe('TrailList table-view sort survives geolocation resolving afterward (#1952 review)', () => {
+    it('a legacy-token URL sort, already carried into table view, is not clobbered back to distance when geolocation resolves', async () => {
+        renderTrailList('/?view=table&sort=shortest');
+
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('length');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('asc');
+
+        // Geolocation resolves while already viewing the table with this explicit sort active —
+        // the effect that defaults a *fresh* table to 'distance' once geolocation arrives must not
+        // fire here, since this sort was already explicitly chosen (not the table's own default).
+        await act(async () => { mockTrailsState.setUserLocation?.({ lat: 64.1, lng: -21.9 }); });
+
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('length');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('asc');
+    });
+
+    it('a column click is not clobbered back to distance when geolocation resolves afterward', async () => {
+        renderTrailList('/?view=table');
+
+        const lengthButton = screen.getByText('sort-by-length');
+        await act(async () => { fireEvent.click(lengthButton); });
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('length');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('asc');
+
+        await act(async () => { mockTrailsState.setUserLocation?.({ lat: 64.1, lng: -21.9 }); });
+
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('length');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('asc');
+    });
+
+    it('a raw-field URL sort, read while still in list view, is not clobbered back to distance when geolocation resolves before the first switch to table view', async () => {
+        // No `view=table` here — the raw-field pin is read, but the first switch to table view
+        // happens well after mount, with geolocation resolving in between.
+        renderTrailList('/?sort=elevationLoss&dir=desc');
+
+        await act(async () => { mockTrailsState.setUserLocation?.({ lat: 64.1, lng: -21.9 }); });
+
+        const tableButton = screen.getByRole('button', { name: 'Table view' });
+        await act(async () => { fireEvent.click(tableButton); });
+
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('elevationLoss');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('desc');
+    });
+});
+
+// #1952 review round 1: tableSortSetFromUrl is set at mount by a raw-field URL sort regardless of
+// viewMode, but only consumed on the *first* list<->table switch, however long after mount that
+// happens — so it must not win over a sort the user explicitly picked from the list-view dropdown
+// in the meantime.
+describe('TrailList a raw-field URL sort pin does not outlive a list-view sort change made before the first switch to table view (#1952 review)', () => {
+    it('list-view dropdown change before the first visit to table view wins over the stale URL pin', async () => {
+        renderTrailList('/?sort=elevationLoss&dir=desc');
+
+        // Simulate the user picking a different sort from the list-view dropdown before ever
+        // switching to table view — this is filters.sortBy changing via the same setFilters the
+        // real dropdown's onChange calls, just without driving the MUI Select widget directly.
+        await act(async () => {
+            mockTrailsState.setFilters?.(f => ({ ...f, sortBy: 'shortest' }));
+        });
+
+        const tableButton = screen.getByRole('button', { name: 'Table view' });
+        await act(async () => { fireEvent.click(tableButton); });
+
+        // Must reflect the dropdown's 'shortest' (-> length/asc), not the stale elevationLoss/desc
+        // pin from mount.
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('length');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('asc');
+    });
+
+    it('no list-view sort change before the first visit to table view: the URL pin still applies correctly', async () => {
+        renderTrailList('/?sort=elevationLoss&dir=desc');
+
+        const tableButton = screen.getByRole('button', { name: 'Table view' });
+        await act(async () => { fireEvent.click(tableButton); });
+
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('elevationLoss');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('desc');
+    });
 });

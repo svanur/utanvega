@@ -201,8 +201,10 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
     // setViewMode/setTableSortField calls below have actually landed.
     const prevViewModeRef = React.useRef(viewMode);
     // Set by the URL-read effect when `?sort=<field>&dir=` explicitly set the table sort directly
-    // (as opposed to a legacy token) — read once by the switch-effect's "entering table" branch so
-    // it doesn't re-derive (and clobber) that explicit value from filters.sortBy on the same mount.
+    // (as opposed to a legacy token). Consumed once by the switch-effect's "entering table" branch,
+    // but only trusted there if filters.sortBy is still untouched — if a list-view sort change
+    // happened in between (this flag says nothing about *when* the first switch happens, which may
+    // be long after mount), that change must win over this now-stale pin instead.
     const tableSortSetFromUrl = React.useRef(false);
     // Guards the one-time "geolocation just became available, default the table to distance" effect
     // (lifted verbatim from TrailTableView) so it never clobbers a table sort that came from an
@@ -217,6 +219,9 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
     }, [userLocation]);
 
     const handleTableSortChange = (field: SortField) => {
+        // #1952 review: a column click is always an explicit choice — must survive geolocation
+        // resolving afterward (the effect above would otherwise clobber it back to 'distance').
+        locationSortApplied.current = true;
         if (tableSortField === field) {
             setTableSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
         } else {
@@ -480,28 +485,42 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
     // directly (prevViewModeRef's initial value is whatever viewMode was on the very first render,
     // before the URL-read effect's setViewMode('table') takes effect) — exactly what's wanted for a
     // `?view=table&sort=<legacy>` bookmark, which needs this same derivation to seed the table sort.
-    // tableSortSetFromUrl guards the one case that isn't wanted: a `?sort=<field>&dir=` bookmark
-    // that already set the table sort explicitly and must not be overwritten by this effect too.
     React.useEffect(() => {
         if (prevViewModeRef.current === viewMode) return;
         const prevViewMode = prevViewModeRef.current;
         prevViewModeRef.current = viewMode;
 
         if (prevViewMode !== 'table' && viewMode === 'table') {
-            if (tableSortSetFromUrl.current) {
-                tableSortSetFromUrl.current = false; // consumed — already set explicitly above
+            // #1952 review: tableSortSetFromUrl only means "a raw-field `?sort=`&dir= pin was read
+            // at mount" — it says nothing about whether a list-view sort change happened *since*
+            // (the pin and a later dropdown pick are set independently, so a stale pin can outlive
+            // a fresher choice). filters.sortBy is still untouched here iff nothing superseded the
+            // pin, so only trust it then; otherwise fall through and derive from the current
+            // (changed) filters.sortBy like any other entry into table view.
+            const urlPinned = tableSortSetFromUrl.current;
+            tableSortSetFromUrl.current = false; // one-shot, consumed either way
+            if (urlPinned && filters.sortBy === DEFAULT_FILTERS.sortBy) {
+                locationSortApplied.current = true; // explicit — survives geolocation resolving later too
                 return;
             }
             // Entering table view: mirror useTrails' own "distance is a placeholder without
             // geolocation" fallback so the derived table sort matches what list view was actually
             // showing, not the raw (possibly-unapplied) sortBy value.
-            const effectiveSortBy = (userLocation || filters.sortBy !== 'distance') ? filters.sortBy : 'name';
+            const explicitChoice = !!userLocation || filters.sortBy !== 'distance';
+            const effectiveSortBy = explicitChoice ? filters.sortBy : 'name';
             const mapped = sortOptionToTableSort(effectiveSortBy);
             if (mapped) {
                 setTableSortField(mapped.field);
                 setTableSortDir(mapped.dir);
+                // #1952 review: a non-default filters.sortBy (or an already-resolved userLocation)
+                // is itself an explicit/settled choice — the geolocation-default effect above must
+                // not later overwrite it back to 'distance' just because it hadn't marked the ref
+                // yet (it previously only did so for the raw-field URL path, not this one).
+                if (explicitChoice) locationSortApplied.current = true;
             } else {
                 // No table equivalent (e.g. 'popular') — fall back to the table's own default.
+                // Deliberately left unmarked: nothing explicit was chosen, so a later geolocation
+                // resolve is still allowed to upgrade this to 'distance', same as before #1948.
                 setTableSortField(userLocation ? 'distance' : 'name');
                 setTableSortDir('asc');
             }
