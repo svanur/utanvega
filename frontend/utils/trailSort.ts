@@ -14,7 +14,7 @@ export function sortOptionToTableSort(option: SortOption): { field: SortField; d
         case 'shortest': return { field: 'length', dir: 'asc' };
         case 'longest': return { field: 'length', dir: 'desc' };
         case 'elevation': return { field: 'elevationGain', dir: 'desc' };
-        case 'popular': return null; // no table column represents view-count popularity
+        case 'popular': return { field: 'popularity', dir: 'desc' };
         default: return null;
     }
 }
@@ -25,13 +25,14 @@ export function tableSortToSortOption(field: SortField, dir: SortDir): SortOptio
     if (field === 'length' && dir === 'asc') return 'shortest';
     if (field === 'length' && dir === 'desc') return 'longest';
     if (field === 'elevationGain' && dir === 'desc') return 'elevation';
+    if (field === 'popularity' && dir === 'desc') return 'popular';
     return null; // table-only fields, and overlapping fields/directions with no named token
 }
 
 // Every SortField value — used to recognize a raw table-column name in the `sort` URL param
 // (as opposed to one of the six legacy SortOption tokens below) before trusting it.
 export const TABLE_SORT_FIELDS: readonly SortField[] = [
-    'name', 'length', 'elevationGain', 'elevationLoss', 'difficulty', 'activityType', 'distance', 'location', 'duration',
+    'name', 'length', 'elevationGain', 'elevationLoss', 'difficulty', 'activityType', 'distance', 'location', 'duration', 'popularity',
 ];
 
 export function isTableSortField(value: string): value is SortField {

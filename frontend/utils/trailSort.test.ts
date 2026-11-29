@@ -22,7 +22,7 @@ describe('sortOptionToTableSort (#1948)', () => {
         ['shortest', { field: 'length', dir: 'asc' }],
         ['longest', { field: 'length', dir: 'desc' }],
         ['elevation', { field: 'elevationGain', dir: 'desc' }],
-        ['popular', null],
+        ['popular', { field: 'popularity', dir: 'desc' }],
     ])('%s -> %j', (option, expected) => {
         expect(sortOptionToTableSort(option)).toEqual(expected);
     });
@@ -36,10 +36,12 @@ describe('tableSortToSortOption (#1948)', () => {
         ['length', 'asc', 'shortest'],
         ['length', 'desc', 'longest'],
         ['elevationGain', 'desc', 'elevation'],
+        ['popularity', 'desc', 'popular'],
         // Same field, opposite direction from a named pair — no named token for this.
         ['distance', 'desc', null],
         ['name', 'desc', null],
         ['elevationGain', 'asc', null],
+        ['popularity', 'asc', null],
         // Table-only fields, either direction.
         ['elevationLoss', 'asc', null],
         ['elevationLoss', 'desc', null],
@@ -54,7 +56,7 @@ describe('tableSortToSortOption (#1948)', () => {
     it('round-trips every sortOptionToTableSort result back to its original SortOption', () => {
         for (const option of LEGACY_SORT_OPTIONS) {
             const mapped = sortOptionToTableSort(option);
-            if (mapped === null) continue; // 'popular' has no table equivalent to round-trip
+            if (mapped === null) continue; // no legacy option currently maps to null
             expect(tableSortToSortOption(mapped.field, mapped.dir)).toBe(option);
         }
     });

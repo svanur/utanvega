@@ -174,19 +174,19 @@ describe('TrailList table-view sort <-> URL sync (#1948)', () => {
         expect(history.location.search).not.toContain('view=');
     });
 
-    it('list view sort=popular, switch to table view: falls back to the table default (name, no geolocation) — no crash, no silently-wrong order (no-equivalent fallback round trip)', async () => {
+    it('list view sort=popular, switch to table view: lands on the popularity column, desc (#1955)', async () => {
         const { history } = renderTrailList('/?sort=popular');
 
         const tableButton = screen.getByRole('button', { name: 'Table view' });
         await act(async () => { fireEvent.click(tableButton); });
 
-        // 'popular' has no table equivalent (no popularity column) — falls back to table's own
-        // default, which without geolocation is 'name'.
-        expect(screen.getByTestId('table-sort-field').textContent).toBe('name');
-        expect(screen.getByTestId('table-sort-dir').textContent).toBe('asc');
-        // tableSortToSortOption('name', 'asc') === 'name', a legacy token, so the permalink reads
-        // as a plain `sort=name` — no `dir` param needed.
-        expect(history.location.search).toContain('sort=name');
+        // #1955: sortOptionToTableSort('popular') now maps to the popularity column instead of
+        // falling back to table's own default — the dropdown's choice survives the view switch.
+        expect(screen.getByTestId('table-sort-field').textContent).toBe('popularity');
+        expect(screen.getByTestId('table-sort-dir').textContent).toBe('desc');
+        // tableSortToSortOption('popularity', 'desc') === 'popular', a legacy token, so the
+        // permalink reads as a plain `sort=popular` — no `dir` param needed.
+        expect(history.location.search).toContain('sort=popular');
         expect(history.location.search).not.toContain('dir=');
         expect(history.location.search).toContain('view=table');
     });
