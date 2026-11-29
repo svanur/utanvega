@@ -518,7 +518,7 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                 // yet (it previously only did so for the raw-field URL path, not this one).
                 if (explicitChoice) locationSortApplied.current = true;
             } else {
-                // No table equivalent (e.g. 'popular') — fall back to the table's own default.
+                // No table equivalent (e.g. a raw table field with no legacy token) — fall back to the table's own default.
                 // Deliberately left unmarked: nothing explicit was chosen, so a later geolocation
                 // resolve is still allowed to upgrade this to 'distance', same as before #1948.
                 setTableSortField(userLocation ? 'distance' : 'name');

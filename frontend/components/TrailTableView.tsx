@@ -35,7 +35,7 @@ interface TrailTableViewProps {
     onSortChange: (field: SortField) => void;
 }
 
-export type SortField = 'name' | 'length' | 'elevationGain' | 'elevationLoss' | 'difficulty' | 'activityType' | 'distance' | 'location' | 'duration';
+export type SortField = 'name' | 'length' | 'elevationGain' | 'elevationLoss' | 'difficulty' | 'activityType' | 'distance' | 'location' | 'duration' | 'popularity';
 export type SortDir = 'asc' | 'desc';
 
 const DIFFICULTY_ORDER: Record<string, number> = { Easy: 0, Moderate: 1, Hard: 2, Expert: 3, Extreme: 4 };
@@ -117,6 +117,9 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                     const db = estimateDurationMinutes(b.length, b.elevationGain, b.activityType) ?? Infinity;
                     return dir * (da - db);
                 }
+                case 'popularity':
+                    // Matches list view's 'popular' option (useTrails.ts) — missing viewCount counts as 0.
+                    return dir * ((a.viewCount || 0) - (b.viewCount || 0));
                 default:
                     return 0;
             }
@@ -130,6 +133,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
         { field: 'elevationLoss', label: t('trail.loss'), align: 'right' },
         { field: 'difficulty', label: t('trail.difficulty') },
         { field: 'activityType', label: t('trail.activity') },
+        { field: 'popularity', label: t('trail.popularity'), align: 'right' },
     ];
 
     return (
@@ -265,6 +269,9 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                     )}
                                 </TableCell>
                                 <TableCell align="right">
+                                    <Typography variant="body2">{trail.viewCount || 0}</Typography>
+                                </TableCell>
+                                <TableCell align="right">
                                     <Typography variant="body2" color="text.secondary" noWrap>
                                         {estimateDuration(trail.length, trail.elevationGain, trail.activityType) ?? '—'}
                                     </Typography>
@@ -296,7 +303,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                     })}
                     {sortedTrails.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={10} align="center" sx={{ py: 4 }}>
+                            <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
                                 <Typography color="text.secondary">{t('home.noTrailsFound', 'No trails found')}</Typography>
                             </TableCell>
                         </TableRow>
