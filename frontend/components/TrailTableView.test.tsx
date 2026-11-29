@@ -56,7 +56,9 @@ function renderTable(trails: Trail[]) {
                     trails={trails}
                     favorites={[]}
                     onToggleFavorite={() => {}}
-                    userLocation={null}
+                    sortField="name"
+                    sortDir="asc"
+                    onSortChange={() => {}}
                 />
             </ThemeProvider>
         </HistoryRouter>
@@ -78,7 +80,9 @@ function renderTableWithHistorySpy(trails: Trail[]) {
                     trails={trails}
                     favorites={[]}
                     onToggleFavorite={() => {}}
-                    userLocation={null}
+                    sortField="name"
+                    sortDir="asc"
+                    onSortChange={() => {}}
                 />
             </ThemeProvider>
         </HistoryRouter>
