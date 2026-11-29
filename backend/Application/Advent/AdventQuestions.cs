@@ -48,7 +48,7 @@ public static class AdventQuestions
             ChoicesIs:
             [
                 "Fjölda þátttakenda í hlaupinu í rauntíma",
-                "Hlaupaleiðina á íslandskorti",
+                "Hlaupaleiðir á Íslandskorti",
                 "Hjartslátt allra hlaupara",
                 "Verð á hlaupaskóm",
             ],
@@ -92,9 +92,9 @@ public static class AdventQuestions
                 "The total climb added up over the route",
             ],
             CorrectIndex: 3,
-            LinkUrl: "https://www.hlaupadagskra.is/trails/sulur-vertical-trollid",
-            LinkLabelIs: "Súlur Vertical - Tröllið",
-            LinkLabelEn: "Súlur Vertical - Tröllið"),
+            LinkUrl: "https://www.hlaupadagskra.is/trails?sort=elevation",
+            LinkLabelIs: "Skoða hlaupaleiðir eftir hækkun",
+            LinkLabelEn: "View trails list by elevation"),
         new(
             Day: 5,
             TextIs: "Hvað stendur skammstöfunin ITRA fyrir í heimi utanvegahlaupa?",
@@ -115,18 +115,18 @@ public static class AdventQuestions
             ],
             CorrectIndex: 1,
             LinkUrl: "https://www.hlaupadagskra.is/itra",
-            LinkLabelIs: "Allt um ITRA",
+            LinkLabelIs: "Skoða ITRA upplýsingar",
             LinkLabelEn: "Everything about ITRA"),
         new(
             Day: 6,
             TextIs: "Hvaða íslenska utanvegahlaup hefst í Landmannalaugum og endar í Þórsmörk?",
             TextEn: "Which Icelandic trail race starts in Landmannalaugar and ends in Þórsmörk?",
             ChoicesIs: ["Hengill Ultra", "Fimmvörðuhálshlaupið", "Laugavegshlaupið", "Súlur Vertical"],
-            ChoicesEn: ["Hengill Ultra", "The Fimmvörðuháls Run", "The Laugavegur Run", "Súlur Vertical"],
+            ChoicesEn: ["Hengill Ultra", "The Fimmvörðuháls Run", "The Laugavegur Ultra Run", "Súlur Vertical"],
             CorrectIndex: 2,
-            LinkUrl: "https://www.hlaupadagskra.is/?view=map",
-            LinkLabelIs: "Skoða kort",
-            LinkLabelEn: "See the map"),
+            LinkUrl: "https://www.hlaupadagskra.is/events/laugavegurinn-ultra-marathon",
+            LinkLabelIs: "Skoða Laugavegs leiðina",
+            LinkLabelEn: "View Laugavegur Ultra trail"),
         new(
             Day: 7,
             TextIs: "Hvað er „negative split“ í hlaupum?",
@@ -151,7 +151,7 @@ public static class AdventQuestions
             LinkLabelEn: "See the training pace tool"),
         new(
             Day: 8,
-            TextIs: "Hvað getur þú gert með Utanvega- og götuhhlaupa-skafkortinu sem fæst í verslun Hlaupadagskra.is?",
+            TextIs: "Hvað getur þú gert með utanvega- og götuhhlaupa-skafkortinu sem fæst í verslun Hlaupadagskra.is?",
             TextEn: "What can you do with the trail- and road-running scratch map sold in the Hlaupadagskra.is shop?",
             ChoicesIs:
             [
@@ -201,17 +201,17 @@ public static class AdventQuestions
             ChoicesEn: ["40 km", "42 km", "42.195 km", "45 km"],
             CorrectIndex: 2,
             LinkUrl: "https://www.hlaupadagskra.is/?distance=42-100&view=list&activity=Running",
-            LinkLabelIs: "Skoða öll maraþon",
+            LinkLabelIs: "Skoða öll maraþon hlaup",
             LinkLabelEn: "See all marathons"),
         new(
             Day: 11,
-            TextIs: "Á hvaða eyju er utanvegahlaupið The Puffin Run haldið?",
+            TextIs: "Á hvaða eyju er utanvegahlaupið Puffin Run haldið?",
             TextEn: "Which island hosts the trail race The Puffin Run?",
             ChoicesIs: ["Heimaey", "Grímsey", "Hrísey", "Flatey"],
             ChoicesEn: ["Heimaey", "Grímsey", "Hrísey", "Flatey"],
             CorrectIndex: 0,
             LinkUrl: "https://www.hlaupadagskra.is/events/puffin-run",
-            LinkLabelIs: "Sjá Puffin Run",
+            LinkLabelIs: "Skoða Puffin Run",
             LinkLabelEn: "See the Puffin Run"),
         new(
             Day: 12,
@@ -262,9 +262,9 @@ public static class AdventQuestions
             ChoicesIs: ["Suðurlandi", "Vesturlandi", "Vestfjörðum", "Norðurlandi eystra"],
             ChoicesEn: ["South Iceland", "West Iceland", "the Westfjords", "Northeast Iceland"],
             CorrectIndex: 1,
-            LinkUrl: "https://www.hlaupadagskra.is/trails/akrafjall-ultra-46",
-            LinkLabelIs: "Skoða leiðina",
-            LinkLabelEn: "See the trail"),
+            LinkUrl: "https://www.hlaupadagskra.is/locations/vesturland",
+            LinkLabelIs: "Skoða leiðir í landshluta",
+            LinkLabelEn: "See trail via location"),
         new(
             Day: 16,
             TextIs: "Hversu margir hlaupaviðburðir voru haldnir á Íslandi árið 2025 samkvæmt ársskýrslu Hlaupadagskra.is?",
@@ -283,7 +283,7 @@ public static class AdventQuestions
             ChoicesEn: ["4:30 min/km", "5:00 min/km", "5:30 min/km", "6:00 min/km"],
             CorrectIndex: 1,
             LinkUrl: "https://www.hlaupadagskra.is/tools/pace-calculator",
-            LinkLabelIs: "Prófaðu hraðareikninn",
+            LinkLabelIs: "Prófaðu hraðareiknitólið",
             LinkLabelEn: "Try the pace calculator"),
         new(
             Day: 18,
