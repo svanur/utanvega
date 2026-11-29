@@ -68,6 +68,8 @@ import type { LocationTreeNode } from '../hooks/useLocations';
 import { TrailCard } from './TrailCard';
 const TrailMapView = React.lazy(() => import('./TrailMapView').then(m => ({ default: m.TrailMapView })));
 const TrailTableView = React.lazy(() => import('./TrailTableView'));
+import type { SortField, SortDir } from './TrailTableView';
+import { sortOptionToTableSort, tableSortToSortOption, isLegacySortOption, isTableSortField } from '../utils/trailSort';
 import ShareButtons from './ShareButtons';
 import EmptyFilterState from './EmptyFilterState';
 import SmartPresets from './SmartPresets';
@@ -185,6 +187,49 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
         } catch { /* storage unavailable */ }
         return 'list';
     });
+
+    // #1948: table-view sort state, lifted out of TrailTableView so it can round-trip through the
+    // `sort`/`dir` URL params the same way the list-view dropdown does (see trailSort.ts for the
+    // SortOption<->SortField/SortDir mapping, and the two effects below for the URL sync itself).
+    const [tableSortField, setTableSortField] = React.useState<SortField>(userLocation ? 'distance' : 'name');
+    const [tableSortDir, setTableSortDir] = React.useState<SortDir>('asc');
+    // Tracks viewMode across renders so the switch-effect below only fires on an actual list<->table
+    // transition, never on the first render — must stay untouched by anything other than that
+    // effect itself; mutating it eagerly elsewhere (e.g. from the URL-read effect, to "pre-sync" a
+    // `?view=table` mount) desyncs it from the still-unflushed `viewMode` state variable in that
+    // same commit and makes the switch-effect misfire one commit early, before the batched
+    // setViewMode/setTableSortField calls below have actually landed.
+    const prevViewModeRef = React.useRef(viewMode);
+    // Set by the URL-read effect when `?sort=<field>&dir=` explicitly set the table sort directly
+    // (as opposed to a legacy token). Consumed once by the switch-effect's "entering table" branch,
+    // but only trusted there if filters.sortBy is still untouched — if a list-view sort change
+    // happened in between (this flag says nothing about *when* the first switch happens, which may
+    // be long after mount), that change must win over this now-stale pin instead.
+    const tableSortSetFromUrl = React.useRef(false);
+    // Guards the one-time "geolocation just became available, default the table to distance" effect
+    // (lifted verbatim from TrailTableView) so it never clobbers a table sort that came from an
+    // explicit `?sort=<field>&dir=` URL param.
+    const locationSortApplied = React.useRef(!!userLocation);
+    React.useEffect(() => {
+        if (userLocation && !locationSortApplied.current) {
+            locationSortApplied.current = true;
+            setTableSortField('distance');
+            setTableSortDir('asc');
+        }
+    }, [userLocation]);
+
+    const handleTableSortChange = (field: SortField) => {
+        // #1952 review: a column click is always an explicit choice — must survive geolocation
+        // resolving afterward (the effect above would otherwise clobber it back to 'distance').
+        locationSortApplied.current = true;
+        if (tableSortField === field) {
+            setTableSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
+        } else {
+            setTableSortField(field);
+            setTableSortDir('asc');
+        }
+    };
+
     // Easter eggs triggered by search query
     const originalsTriggered = React.useRef(false);
     const utadahlaupa = React.useRef(false);
@@ -333,7 +378,8 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
         const q = searchParams.get('q');
         const activity = searchParams.get('activity');
         const difficulty = searchParams.get('difficulty');
-        const sort = searchParams.get('sort') as SortOption | null;
+        const sort = searchParams.get('sort');
+        const dir = searchParams.get('dir');
         const view = searchParams.get('view');
         const favShortcut = searchParams.get('favorites');
         const randomShortcut = searchParams.get('random');
@@ -348,7 +394,17 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
         const updates: Partial<FilterState> = {};
         if (activity) updates.selectedActivityTypes = activity.split(',');
         if (difficulty && difficulty !== 'All') updates.difficulties = difficulty.split(',');
-        if (sort) updates.sortBy = sort;
+        // #1948: `sort` is either one of the 6 legacy SortOption tokens (list-view dropdown) or a
+        // raw table SortField name (table-view column) — route each to its own state so the other
+        // view's sort stays at its default until the user actually switches views.
+        if (sort && isLegacySortOption(sort)) {
+            updates.sortBy = sort;
+        } else if (sort && isTableSortField(sort)) {
+            setTableSortField(sort);
+            setTableSortDir(dir === 'desc' ? 'desc' : 'asc');
+            locationSortApplied.current = true; // explicit URL sort — don't let geolocation override it
+            tableSortSetFromUrl.current = true; // ...nor the viewMode switch-effect's own derivation
+        }
         if (favShortcut === 'true') updates.favoritesOnly = true;
 
         const length = searchParams.get('length');
@@ -399,17 +455,81 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
         if (filters.selectedTags.length > 0) params.set('tags', filters.selectedTags.join(','));
         if (filters.favoritesOnly) params.set('favorites', 'true');
         if (filters.offlineOnly) params.set('offline', 'true');
-        if (filters.sortBy !== 'distance') params.set('sort', filters.sortBy);
+        // #1948: table view writes its own sort state (sortField/sortDir), not the dropdown's
+        // sortBy — legacy token when one applies (no `dir`), otherwise the raw field name + `dir`.
+        if (viewMode === 'table') {
+            const legacy = tableSortToSortOption(tableSortField, tableSortDir);
+            if (legacy) {
+                params.set('sort', legacy);
+            } else {
+                params.set('sort', tableSortField);
+                params.set('dir', tableSortDir);
+            }
+        } else if (filters.sortBy !== 'distance') {
+            params.set('sort', filters.sortBy);
+        }
         if (viewMode !== 'list') params.set('view', viewMode);
 
         setSearchParams(params, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searchQuery, filters.selectedActivityTypes, filters.difficulties, filters.lengthBuckets,
         filters.elevationGainBuckets, filters.climbRatioBuckets, filters.distanceBuckets, selectedLocationItems,
-        filters.selectedTags, filters.favoritesOnly, filters.offlineOnly, filters.sortBy, viewMode]);
+        filters.selectedTags, filters.favoritesOnly, filters.offlineOnly, filters.sortBy, viewMode,
+        tableSortField, tableSortDir]);
 
     // Runs after the sync effect on first flush — marks init done so sync starts writing
     React.useEffect(() => { urlInitialized.current = true; }, []);
+
+    // #1948: carry the sort choice across a list<->table viewMode switch, so the other view isn't
+    // left on its unrelated default. This also fires once on mount if `?view=table` landed there
+    // directly (prevViewModeRef's initial value is whatever viewMode was on the very first render,
+    // before the URL-read effect's setViewMode('table') takes effect) — exactly what's wanted for a
+    // `?view=table&sort=<legacy>` bookmark, which needs this same derivation to seed the table sort.
+    React.useEffect(() => {
+        if (prevViewModeRef.current === viewMode) return;
+        const prevViewMode = prevViewModeRef.current;
+        prevViewModeRef.current = viewMode;
+
+        if (prevViewMode !== 'table' && viewMode === 'table') {
+            // #1952 review: tableSortSetFromUrl only means "a raw-field `?sort=`&dir= pin was read
+            // at mount" — it says nothing about whether a list-view sort change happened *since*
+            // (the pin and a later dropdown pick are set independently, so a stale pin can outlive
+            // a fresher choice). filters.sortBy is still untouched here iff nothing superseded the
+            // pin, so only trust it then; otherwise fall through and derive from the current
+            // (changed) filters.sortBy like any other entry into table view.
+            const urlPinned = tableSortSetFromUrl.current;
+            tableSortSetFromUrl.current = false; // one-shot, consumed either way
+            if (urlPinned && filters.sortBy === DEFAULT_FILTERS.sortBy) {
+                locationSortApplied.current = true; // explicit — survives geolocation resolving later too
+                return;
+            }
+            // Entering table view: mirror useTrails' own "distance is a placeholder without
+            // geolocation" fallback so the derived table sort matches what list view was actually
+            // showing, not the raw (possibly-unapplied) sortBy value.
+            const explicitChoice = !!userLocation || filters.sortBy !== 'distance';
+            const effectiveSortBy = explicitChoice ? filters.sortBy : 'name';
+            const mapped = sortOptionToTableSort(effectiveSortBy);
+            if (mapped) {
+                setTableSortField(mapped.field);
+                setTableSortDir(mapped.dir);
+                // #1952 review: a non-default filters.sortBy (or an already-resolved userLocation)
+                // is itself an explicit/settled choice — the geolocation-default effect above must
+                // not later overwrite it back to 'distance' just because it hadn't marked the ref
+                // yet (it previously only did so for the raw-field URL path, not this one).
+                if (explicitChoice) locationSortApplied.current = true;
+            } else {
+                // No table equivalent (e.g. 'popular') — fall back to the table's own default.
+                // Deliberately left unmarked: nothing explicit was chosen, so a later geolocation
+                // resolve is still allowed to upgrade this to 'distance', same as before #1948.
+                setTableSortField(userLocation ? 'distance' : 'name');
+                setTableSortDir('asc');
+            }
+        } else if (prevViewMode === 'table' && viewMode !== 'table') {
+            // Leaving table view: mirror the table sort into the dropdown, or its own default.
+            const mapped = tableSortToSortOption(tableSortField, tableSortDir);
+            setFilters(f => ({ ...f, sortBy: mapped ?? DEFAULT_FILTERS.sortBy }));
+        }
+    }, [viewMode, filters.sortBy, tableSortField, tableSortDir, userLocation, setFilters]);
 
     // Sync URL tag slug with filter state
     React.useEffect(() => {
@@ -1586,7 +1706,14 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                         <CircularProgress />
                     </Box>
                 }>
-                    <TrailTableView trails={filteredTrails} favorites={favorites} onToggleFavorite={toggleFavorite} userLocation={userLocation} />
+                    <TrailTableView
+                        trails={filteredTrails}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                        sortField={tableSortField}
+                        sortDir={tableSortDir}
+                        onSortChange={handleTableSortChange}
+                    />
                 </React.Suspense>
             ) : (
                 <React.Suspense fallback={

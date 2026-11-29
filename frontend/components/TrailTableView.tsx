@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
@@ -24,15 +24,19 @@ import { getActivityIcon } from '../utils/getActivityIcon';
 import { estimateDuration, estimateDurationMinutes } from '../utils/estimateDuration';
 import type { Trail } from '../hooks/useTrails';
 
+// #1948: sortField/sortDir are now owned by TrailList (shared with the URL `sort`/`dir` params and
+// the list-view dropdown via utils/trailSort.ts) — TrailTableView is a fully controlled component.
 interface TrailTableViewProps {
     trails: Trail[];
     favorites: string[];
     onToggleFavorite: (slug: string) => void;
-    userLocation: { lat: number; lng: number } | null;
+    sortField: SortField;
+    sortDir: SortDir;
+    onSortChange: (field: SortField) => void;
 }
 
-type SortField = 'name' | 'length' | 'elevationGain' | 'elevationLoss' | 'difficulty' | 'activityType' | 'distance' | 'location' | 'duration';
-type SortDir = 'asc' | 'desc';
+export type SortField = 'name' | 'length' | 'elevationGain' | 'elevationLoss' | 'difficulty' | 'activityType' | 'distance' | 'location' | 'duration';
+export type SortDir = 'asc' | 'desc';
 
 const DIFFICULTY_ORDER: Record<string, number> = { Easy: 0, Moderate: 1, Hard: 2, Expert: 3, Extreme: 4 };
 
@@ -75,28 +79,9 @@ function getDifficultyColor(d: string): 'success' | 'info' | 'warning' | 'error'
 }
 
 
-const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onToggleFavorite, userLocation }) => {
+const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onToggleFavorite, sortField, sortDir, onSortChange }) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    const [sortField, setSortField] = useState<SortField>(userLocation ? 'distance' : 'name');
-    const [sortDir, setSortDir] = useState<SortDir>('asc');
-    const locationSortApplied = useRef(!!userLocation);
-    useEffect(() => {
-        if (userLocation && !locationSortApplied.current) {
-            locationSortApplied.current = true;
-            setSortField('distance');
-            setSortDir('asc');
-        }
-    }, [userLocation]);
-
-    const handleSort = (field: SortField) => {
-        if (sortField === field) {
-            setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
-        } else {
-            setSortField(field);
-            setSortDir('asc');
-        }
-    };
 
     const sortedTrails = useMemo(() => {
         const dir = sortDir === 'asc' ? 1 : -1;
@@ -156,24 +141,24 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                 <TableSortLabel
                                     active={sortField === col.field}
                                     direction={sortField === col.field ? sortDir : 'asc'}
-                                    onClick={() => handleSort(col.field)}
+                                    onClick={() => onSortChange(col.field)}
                                 >
                                     {col.label}
                                 </TableSortLabel>
                             </TableCell>
                         ))}
                         <TableCell align="right">
-                            <TableSortLabel active={sortField === 'duration'} direction={sortField === 'duration' ? sortDir : 'asc'} onClick={() => handleSort('duration')}>
+                            <TableSortLabel active={sortField === 'duration'} direction={sortField === 'duration' ? sortDir : 'asc'} onClick={() => onSortChange('duration')}>
                                 {t('filters.duration', 'Est. time')}
                             </TableSortLabel>
                         </TableCell>
                         <TableCell>
-                            <TableSortLabel active={sortField === 'location'} direction={sortField === 'location' ? sortDir : 'asc'} onClick={() => handleSort('location')}>
+                            <TableSortLabel active={sortField === 'location'} direction={sortField === 'location' ? sortDir : 'asc'} onClick={() => onSortChange('location')}>
                                 {t('trail.location', 'Location')}
                             </TableSortLabel>
                         </TableCell>
                         <TableCell align="right">
-                            <TableSortLabel active={sortField === 'distance'} direction={sortField === 'distance' ? sortDir : 'asc'} onClick={() => handleSort('distance')}>
+                            <TableSortLabel active={sortField === 'distance'} direction={sortField === 'distance' ? sortDir : 'asc'} onClick={() => onSortChange('distance')}>
                                 {t('trail.nearMe', 'Near me')}
                             </TableSortLabel>
                         </TableCell>
