@@ -163,6 +163,7 @@
         "kmAway": "km away",
         "distanceToTrailhead": "Distance to trailhead",
         "nearMe": "Near me",
+        "popularity": "Popularity",
         "routeMap": "Route Map",
         "fullscreenMap": "Fullscreen map",
         "closeFullscreen": "Close fullscreen",

@@ -223,10 +223,75 @@ describe('TrailTableView difficulty/activityType columns (#1954)', () => {
         expect(names).toEqual(['B', 'C', 'A']);
     });
 
-    it('empty-state row colSpan matches the new 10-column total', () => {
+    it('empty-state row colSpan matches the new 11-column total', () => {
         const { container } = renderTable([]);
 
         const emptyCell = container.querySelector('tbody tr td[colspan]');
-        expect(emptyCell?.getAttribute('colspan')).toBe('10');
+        expect(emptyCell?.getAttribute('colspan')).toBe('11');
+    });
+});
+
+// #1955: list view's 'popular' sort option (TrailList.tsx) had no table-view equivalent — the
+// SortField union and columns array had no view-count column, so switching from list view while
+// sorted by 'popular' silently fell back to a default table sort. These tests cover the new
+// popularity column header, its body cell, and the comparator (missing viewCount treated as 0,
+// matching useTrails.ts's `|| 0`).
+describe('TrailTableView popularity column (#1955)', () => {
+    it('renders a clickable popularity header that reaches onSortChange', () => {
+        const onSortChange = vi.fn();
+        const theme = createAppTheme('light');
+        render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <TrailTableView
+                        trails={[makeTrail()]}
+                        favorites={[]}
+                        onToggleFavorite={() => {}}
+                        sortField="name"
+                        sortDir="asc"
+                        onSortChange={onSortChange}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+
+        fireEvent.click(screen.getByText('Popularity'));
+        expect(onSortChange).toHaveBeenCalledWith('popularity');
+    });
+
+    it('renders the viewCount in the body row, treating a missing viewCount as 0', () => {
+        renderTable([
+            makeTrail({ slug: 'with-views', name: 'With Views', viewCount: 42 }),
+            makeTrail({ slug: 'no-views', name: 'No Views', viewCount: undefined }),
+        ]);
+
+        expect(screen.getByText('42')).not.toBeNull();
+        expect(screen.getByText('0')).not.toBeNull();
+    });
+
+    it('sorts rows descending by viewCount when sortField is popularity and sortDir is desc', () => {
+        const trails = [
+            makeTrail({ slug: 'a', name: 'A', viewCount: 5 }),
+            makeTrail({ slug: 'b', name: 'B', viewCount: 50 }),
+            makeTrail({ slug: 'c', name: 'C', viewCount: undefined }),
+        ];
+        const theme = createAppTheme('light');
+        const { container } = render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <TrailTableView
+                        trails={trails}
+                        favorites={[]}
+                        onToggleFavorite={() => {}}
+                        sortField="popularity"
+                        sortDir="desc"
+                        onSortChange={() => {}}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+
+        const names = Array.from(container.querySelectorAll('tbody tr')).map(row => row.querySelector('a')?.textContent);
+        expect(names).toEqual(['B', 'A', 'C']);
     });
 });
