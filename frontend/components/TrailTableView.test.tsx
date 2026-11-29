@@ -130,3 +130,103 @@ describe('TrailTableView table row is not a second keyboard tab stop (#1938)', (
         expect(container.querySelector('a[href="/trails/esjan"]')).not.toBeNull();
     });
 });
+
+// #1954: difficulty/activityType were listed in the SortField union and had live comparator
+// cases in sortedTrails, but no header ever called handleSort('difficulty')/('activityType') —
+// the columns array that drives the clickable headers only listed name/length/elevationGain/
+// elevationLoss, so both comparators were dead code. These tests cover the new headers, their
+// matching body cells, and that clicking them reaches onSortChange with the right field.
+describe('TrailTableView difficulty/activityType columns (#1954)', () => {
+    it('renders clickable headers for difficulty and activity type', () => {
+        const onSortChange = vi.fn();
+        const theme = createAppTheme('light');
+        render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <TrailTableView
+                        trails={[makeTrail()]}
+                        favorites={[]}
+                        onToggleFavorite={() => {}}
+                        sortField="name"
+                        sortDir="asc"
+                        onSortChange={onSortChange}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+
+        fireEvent.click(screen.getByText('Difficulty'));
+        expect(onSortChange).toHaveBeenCalledWith('difficulty');
+
+        fireEvent.click(screen.getByText('Activity'));
+        expect(onSortChange).toHaveBeenCalledWith('activityType');
+    });
+
+    it('renders a difficulty chip and an activity type chip in the body row', () => {
+        renderTable([makeTrail({ difficulty: 'Hard', activityType: 'Hiking' })]);
+
+        // The name cell already renders a difficulty/activityType chip (#1954 leaves that as-is),
+        // so assert on getAllByText rather than getByText — the new column duplicates the label.
+        expect(screen.getAllByText('Hard').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Hiking').length).toBeGreaterThan(0);
+    });
+
+    it('sorts rows by DIFFICULTY_ORDER when sortField is difficulty', () => {
+        const trails = [
+            makeTrail({ slug: 'a', name: 'A', difficulty: 'Expert' }),
+            makeTrail({ slug: 'b', name: 'B', difficulty: 'Easy' }),
+            makeTrail({ slug: 'c', name: 'C', difficulty: 'Moderate' }),
+        ];
+        const theme = createAppTheme('light');
+        const { container } = render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <TrailTableView
+                        trails={trails}
+                        favorites={[]}
+                        onToggleFavorite={() => {}}
+                        sortField="difficulty"
+                        sortDir="asc"
+                        onSortChange={() => {}}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+
+        const names = Array.from(container.querySelectorAll('tbody tr')).map(row => row.querySelector('a')?.textContent);
+        expect(names).toEqual(['B', 'C', 'A']);
+    });
+
+    it('sorts rows by locale-compared activityType when sortField is activityType', () => {
+        const trails = [
+            makeTrail({ slug: 'a', name: 'A', activityType: 'TrailRunning' }),
+            makeTrail({ slug: 'b', name: 'B', activityType: 'Cycling' }),
+            makeTrail({ slug: 'c', name: 'C', activityType: 'Hiking' }),
+        ];
+        const theme = createAppTheme('light');
+        const { container } = render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <TrailTableView
+                        trails={trails}
+                        favorites={[]}
+                        onToggleFavorite={() => {}}
+                        sortField="activityType"
+                        sortDir="asc"
+                        onSortChange={() => {}}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+
+        const names = Array.from(container.querySelectorAll('tbody tr')).map(row => row.querySelector('a')?.textContent);
+        expect(names).toEqual(['B', 'C', 'A']);
+    });
+
+    it('empty-state row colSpan matches the new 10-column total', () => {
+        const { container } = renderTable([]);
+
+        const emptyCell = container.querySelector('tbody tr td[colspan]');
+        expect(emptyCell?.getAttribute('colspan')).toBe('10');
+    });
+});
