@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO;
 using Npgsql;
@@ -31,6 +32,20 @@ public class TestDbContextFactory : IDisposable
     }
 
     public UtanvegaDbContext CreateContext() => new TestDbContext(_options);
+
+    /// <summary>
+    /// Same shared connection as <see cref="CreateContext()"/>, but with EF command
+    /// interceptors wired in — for #1897's round-trip-count assertion, where a test needs to
+    /// observe how many commands a handler actually sends rather than just its return value.
+    /// </summary>
+    public UtanvegaDbContext CreateContext(params IInterceptor[] interceptors)
+    {
+        var options = new DbContextOptionsBuilder<UtanvegaDbContext>()
+            .UseSqlite(_connection)
+            .AddInterceptors(interceptors)
+            .Options;
+        return new TestDbContext(options);
+    }
 
     /// <summary>
     /// Creates a standalone context whose SaveChangesAsync always fails with a fabricated Postgres
@@ -391,6 +406,17 @@ internal class TestDbContext : UtanvegaDbContext
                   .HasConversion(
                       v => v.HasValue ? (long?)v.Value.UtcTicks : null,
                       v => v.HasValue ? (DateTimeOffset?)new DateTimeOffset(v.Value, TimeSpan.Zero) : null);
+        });
+
+        modelBuilder.Entity<Core.Entities.AdventEntry>(entity =>
+        {
+            entity.ToTable("AdventEntries");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(320);
+            entity.Property(e => e.Day).IsRequired();
+            entity.Property(e => e.Source).IsRequired().HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.CreatedAt).IsRequired();
+            entity.HasIndex(e => new { e.Email, e.Day, e.Source }).IsUnique();
         });
     }
 }

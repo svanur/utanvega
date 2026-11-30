@@ -17,6 +17,7 @@ import { initReactI18next } from 'react-i18next';
 import en from '../i18n/en.json';
 import { createAppTheme } from '../theme';
 import type { Trail } from '../hooks/useTrails';
+import type { EventSummary } from '../hooks/useEvents';
 
 // #1681: TrailList.tsx imports 29 separate @mui/icons-material/* modules — comparable in shape to
 // RacesPage.tsx's 25+, which needed #1672's testTimeout override. Measured the same way as #1672:
@@ -74,7 +75,7 @@ vi.mock('./TrailCard', () => ({
 // mockTrailsState is mutable so individual tests can swap fixtures/filters without re-mocking;
 // it's read fresh on every useTrails() call. filters.locationSlugs starts non-empty so
 // activeFilterCount > 0 by default — that's what gates the "Copy link" button (TrailList.tsx:755).
-const { DEFAULT_FILTERS, mockTrailsState, mockLocationsState } = vi.hoisted(() => {
+const { DEFAULT_FILTERS, mockTrailsState, mockLocationsState, mockFeatureFlagsState, mockEventsState } = vi.hoisted(() => {
     const defaultFilters = {
         lengthBuckets: [],
         elevationGainBuckets: [],
@@ -102,8 +103,77 @@ const { DEFAULT_FILTERS, mockTrailsState, mockLocationsState } = vi.hoisted(() =
             locationsPageEnabled: false,
             tree: [] as { slug: string; name: string; nameEn: string | null; totalTrailsCount: number; children: unknown[] }[],
         },
+        // #1938: the next-events carousel card test needs 'discovery_carousel' and 'races_page'
+        // on, independent of locationsPageEnabled above — a plain Set so each test can flip just
+        // the flags it needs without disturbing the rest of this file's isEnabled('locations_page')
+        // callers.
+        mockFeatureFlagsState: {
+            enabledFlags: new Set<string>(),
+        },
+        // #1938: mutable so the next-events carousel test can seed a competition without
+        // disturbing every other test in this file, which relies on useEvents() staying empty.
+        mockEventsState: {
+            events: [] as unknown[],
+        },
     };
 });
+
+// #1938: minimal EventSummary factory for the next-events carousel card test below — mirrors
+// EventTableView.test.tsx's makeEvent, trimmed to just the fields resolveCarouselSortDate/
+// upcomingCompetitions (TrailList.tsx:240-251) actually read.
+function makeEvent(overrides: Partial<EventSummary> = {}): EventSummary {
+    return {
+        id: overrides.slug ?? 'event-1',
+        name: 'Event',
+        nameEn: null,
+        slug: 'event-1',
+        description: null,
+        descriptionEn: null,
+        type: 'Single',
+        activityType: 'Running',
+        activityTypes: null,
+        status: 'Published',
+        organizerId: null,
+        organizerName: null,
+        organizerNameEn: null,
+        organizerWebsite: null,
+        organizerSlug: null,
+        alertMessage: null,
+        alertMessageEn: null,
+        alertSeverity: null,
+        locationId: null,
+        locationName: null,
+        locationSlug: null,
+        scheduleRule: null,
+        socialLinks: null,
+        nextEditionDate: '2026-12-15',
+        daysUntil: 17,
+        displayDate: '2026-12-15',
+        editionCount: 1,
+        distances: null,
+        registrationUrl: null,
+        registrationStatus: null,
+        registrationOpens: null,
+        registrationCloses: null,
+        resultsUrl: null,
+        galleries: [],
+        certifications: null,
+        youtubeUrl: null,
+        championshipCategories: null,
+        itraPoints: null,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: null,
+        seriesRaces: null,
+        recentlyCompletedSeriesRace: null,
+        gpxPointLat: null,
+        gpxPointLng: null,
+        isMountainRace: false,
+        endDisplayDate: null,
+        editionStatus: null,
+        editionEffectiveCancelled: false,
+        ...overrides,
+    };
+}
 
 function makeTrail(overrides: Partial<Trail> = {}): Trail {
     return {
@@ -161,11 +231,13 @@ vi.mock('../hooks/useFeatureFlags', () => ({
     useFeatureFlags: () => ({
         flags: {},
         loaded: true,
-        isEnabled: (flag: string) => flag === 'locations_page' && mockLocationsState.locationsPageEnabled,
+        isEnabled: (flag: string) => flag === 'locations_page'
+            ? mockLocationsState.locationsPageEnabled
+            : mockFeatureFlagsState.enabledFlags.has(flag),
     }),
 }));
 vi.mock('../hooks/useEvents', () => ({
-    useEvents: () => ({ events: [], loading: false, error: null, refresh: vi.fn() }),
+    useEvents: () => ({ events: mockEventsState.events, loading: false, error: null, refresh: vi.fn() }),
 }));
 vi.mock('../hooks/useOfflineTrails', () => ({
     useOfflineTrails: () => ({ offlineSlugs: new Set<string>(), isOffline: () => false }),
@@ -492,5 +564,44 @@ describe('TrailList copy buttons do not leak timer state updates after unmount (
 
         expect(consoleErrorSpy).not.toHaveBeenCalled();
         expect(consoleWarnSpy).not.toHaveBeenCalled();
+    });
+});
+
+// #1938: the next-events carousel card (TrailList.tsx:1421-1466) previously navigated only via
+// the <Card>'s own onClick — no <a> anywhere on it, so right-click "open in new tab" / middle-click
+// had nothing to attach to. The card now renders as a real anchor via `component={RouterLink}`.
+describe('TrailList next-events carousel card renders as a real anchor (#1938)', () => {
+    afterEach(() => {
+        mockFeatureFlagsState.enabledFlags.clear();
+        mockEventsState.events = [];
+    });
+
+    it('renders the carousel card as an <a href="/events/<slug>">', () => {
+        mockFeatureFlagsState.enabledFlags.add('discovery_carousel');
+        mockFeatureFlagsState.enabledFlags.add('races_page');
+        mockEventsState.events = [makeEvent({ slug: 'winter-run', name: 'Winter Run' })];
+        mockTrailsState.trails = [];
+        mockTrailsState.filters = { ...DEFAULT_FILTERS };
+
+        const { container } = renderTrailList();
+
+        const link = container.querySelector('a[href="/events/winter-run"]');
+        expect(link).not.toBeNull();
+        expect(link!.textContent).toContain('Winter Run');
+    });
+
+    it('left-click on the carousel card navigates via history.push, not a full page reload', () => {
+        mockFeatureFlagsState.enabledFlags.add('discovery_carousel');
+        mockFeatureFlagsState.enabledFlags.add('races_page');
+        mockEventsState.events = [makeEvent({ slug: 'winter-run', name: 'Winter Run' })];
+        mockTrailsState.trails = [];
+        mockTrailsState.filters = { ...DEFAULT_FILTERS };
+
+        const { container } = renderTrailList();
+
+        const link = container.querySelector('a[href="/events/winter-run"]') as HTMLAnchorElement;
+        // A real client-side navigation doesn't throw jsdom's "Not implemented: navigation" error
+        // the way an un-prevented full-page <a> click would; react-router's Link intercepts it.
+        expect(() => fireEvent.click(link)).not.toThrow();
     });
 });

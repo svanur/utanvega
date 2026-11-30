@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
     TableSortLabel, Paper, Typography, Chip, IconButton, Tooltip, Stack, Button,
@@ -24,15 +24,19 @@ import { getActivityIcon } from '../utils/getActivityIcon';
 import { estimateDuration, estimateDurationMinutes } from '../utils/estimateDuration';
 import type { Trail } from '../hooks/useTrails';
 
+// #1948: sortField/sortDir are now owned by TrailList (shared with the URL `sort`/`dir` params and
+// the list-view dropdown via utils/trailSort.ts) — TrailTableView is a fully controlled component.
 interface TrailTableViewProps {
     trails: Trail[];
     favorites: string[];
     onToggleFavorite: (slug: string) => void;
-    userLocation: { lat: number; lng: number } | null;
+    sortField: SortField;
+    sortDir: SortDir;
+    onSortChange: (field: SortField) => void;
 }
 
-type SortField = 'name' | 'length' | 'elevationGain' | 'elevationLoss' | 'difficulty' | 'activityType' | 'distance' | 'location' | 'duration';
-type SortDir = 'asc' | 'desc';
+export type SortField = 'name' | 'length' | 'elevationGain' | 'elevationLoss' | 'difficulty' | 'activityType' | 'distance' | 'location' | 'duration' | 'popularity';
+export type SortDir = 'asc' | 'desc';
 
 const DIFFICULTY_ORDER: Record<string, number> = { Easy: 0, Moderate: 1, Hard: 2, Expert: 3, Extreme: 4 };
 
@@ -75,28 +79,9 @@ function getDifficultyColor(d: string): 'success' | 'info' | 'warning' | 'error'
 }
 
 
-const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onToggleFavorite, userLocation }) => {
+const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onToggleFavorite, sortField, sortDir, onSortChange }) => {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    const [sortField, setSortField] = useState<SortField>(userLocation ? 'distance' : 'name');
-    const [sortDir, setSortDir] = useState<SortDir>('asc');
-    const locationSortApplied = useRef(!!userLocation);
-    useEffect(() => {
-        if (userLocation && !locationSortApplied.current) {
-            locationSortApplied.current = true;
-            setSortField('distance');
-            setSortDir('asc');
-        }
-    }, [userLocation]);
-
-    const handleSort = (field: SortField) => {
-        if (sortField === field) {
-            setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
-        } else {
-            setSortField(field);
-            setSortDir('asc');
-        }
-    };
 
     const sortedTrails = useMemo(() => {
         const dir = sortDir === 'asc' ? 1 : -1;
@@ -132,6 +117,9 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                     const db = estimateDurationMinutes(b.length, b.elevationGain, b.activityType) ?? Infinity;
                     return dir * (da - db);
                 }
+                case 'popularity':
+                    // Matches list view's 'popular' option (useTrails.ts) — missing viewCount counts as 0.
+                    return dir * ((a.viewCount || 0) - (b.viewCount || 0));
                 default:
                     return 0;
             }
@@ -143,37 +131,50 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
         { field: 'length', label: t('trail.distance'), align: 'right' },
         { field: 'elevationGain', label: t('trail.gain'), align: 'right' },
         { field: 'elevationLoss', label: t('trail.loss'), align: 'right' },
+        { field: 'difficulty', label: t('trail.difficulty') },
+        { field: 'activityType', label: t('trail.activity') },
+        { field: 'popularity', label: t('trail.popularity'), align: 'right' },
     ];
 
     return (
         <TableContainer component={Paper} elevation={1} sx={{ borderRadius: 2, width: '100%', overflowX: 'auto' }}>
-            <Table size="small" sx={{ minWidth: 900 }}>
+            {/* #1958: minWidth now reflects the actual 10 data columns (was a stale 900 from before
+                activityType/duration/location/distance/popularity existed). activityType and
+                duration are also the two lowest-priority columns at narrow widths — hidden below
+                the `sm` breakpoint via explicit sx display rules rather than left to implicit
+                truncation, so a 375px viewport still scrolls (overflowX: 'auto' above), but over
+                fewer, honestly-sized columns. See PR body for the full rationale. */}
+            <Table size="small" sx={{ minWidth: { xs: 760, sm: 1050 } }}>
                 <TableHead>
                     <TableRow>
                         <TableCell padding="checkbox" />
                         {columns.map(col => (
-                            <TableCell key={col.field} align={col.align ?? 'left'}>
+                            <TableCell
+                                key={col.field}
+                                align={col.align ?? 'left'}
+                                sx={col.field === 'activityType' ? { display: { xs: 'none', sm: 'table-cell' } } : undefined}
+                            >
                                 <TableSortLabel
                                     active={sortField === col.field}
                                     direction={sortField === col.field ? sortDir : 'asc'}
-                                    onClick={() => handleSort(col.field)}
+                                    onClick={() => onSortChange(col.field)}
                                 >
                                     {col.label}
                                 </TableSortLabel>
                             </TableCell>
                         ))}
-                        <TableCell align="right">
-                            <TableSortLabel active={sortField === 'duration'} direction={sortField === 'duration' ? sortDir : 'asc'} onClick={() => handleSort('duration')}>
+                        <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                            <TableSortLabel active={sortField === 'duration'} direction={sortField === 'duration' ? sortDir : 'asc'} onClick={() => onSortChange('duration')}>
                                 {t('filters.duration', 'Est. time')}
                             </TableSortLabel>
                         </TableCell>
                         <TableCell>
-                            <TableSortLabel active={sortField === 'location'} direction={sortField === 'location' ? sortDir : 'asc'} onClick={() => handleSort('location')}>
+                            <TableSortLabel active={sortField === 'location'} direction={sortField === 'location' ? sortDir : 'asc'} onClick={() => onSortChange('location')}>
                                 {t('trail.location', 'Location')}
                             </TableSortLabel>
                         </TableCell>
                         <TableCell align="right">
-                            <TableSortLabel active={sortField === 'distance'} direction={sortField === 'distance' ? sortDir : 'asc'} onClick={() => handleSort('distance')}>
+                            <TableSortLabel active={sortField === 'distance'} direction={sortField === 'distance' ? sortDir : 'asc'} onClick={() => onSortChange('distance')}>
                                 {t('trail.nearMe', 'Near me')}
                             </TableSortLabel>
                         </TableCell>
@@ -193,9 +194,6 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                     '&:last-child td': { border: 0 },
                                     bgcolor: idx % 2 === 1 ? 'action.hover' : 'transparent',
                                 }}
-                                tabIndex={0}
-                                role="link"
-                                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/trails/${trail.slug}`); } }}
                                 onClick={() => navigate(`/trails/${trail.slug}`)}
                             >
                                 <TableCell padding="checkbox" onClick={e => e.stopPropagation()}>
@@ -213,7 +211,9 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                         <Stack spacing={0.5}>
                                             <Stack direction="row" alignItems="center" spacing={0.5}>
                                                 <Typography variant="body2" fontWeight={700} noWrap sx={{ maxWidth: 200 }}>
-                                                    {trail.name}
+                                                    <RouterLink to={`/trails/${trail.slug}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'inherit' }}>
+                                                        {trail.name}
+                                                    </RouterLink>
                                                 </Typography>
                                                 {trail.youtubeUrl && (
                                                     <Button
@@ -233,14 +233,8 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                                 )}
                                             </Stack>
                                             <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                                                {trail.difficulty && (
-                                                    <Chip label={t(`difficulty.${trail.difficulty.toLowerCase()}`, { defaultValue: trail.difficulty })} size="small" color={getDifficultyColor(trail.difficulty)} sx={{ height: 18, fontSize: '0.65rem' }} />
-                                                )}
                                                 {trail.terrainType && (
                                                     <Chip icon={getTerrainIcon(trail.terrainType)} label={t(`trail.terrainType.${trail.terrainType}`, { defaultValue: trail.terrainType })} size="small" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
-                                                )}
-                                                {trail.activityType && (
-                                                    <Chip icon={getActivityIcon(trail.activityType)} label={t(`trail.activityType.${trail.activityType}`, { defaultValue: trail.activityType })} size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
                                                 )}
                                                 {trail.trailType && trail.trailType !== 'Unknown' && trailTypeI18nKey(trail.trailType) && (
                                                     <Chip icon={getTrailTypeIcon(trail.trailType)} label={t(trailTypeI18nKey(trail.trailType)!)} size="small" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
@@ -264,7 +258,24 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                         <Typography variant="body2">{Math.round(trail.elevationLoss)} m</Typography>
                                     </Stack>
                                 </TableCell>
+                                <TableCell>
+                                    {trail.difficulty ? (
+                                        <Chip label={t(`difficulty.${trail.difficulty.toLowerCase()}`, { defaultValue: trail.difficulty })} size="small" color={getDifficultyColor(trail.difficulty)} sx={{ height: 18, fontSize: '0.65rem' }} />
+                                    ) : (
+                                        <Typography variant="body2" color="text.secondary">—</Typography>
+                                    )}
+                                </TableCell>
+                                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                                    {trail.activityType ? (
+                                        <Chip icon={getActivityIcon(trail.activityType)} label={t(`trail.activityType.${trail.activityType}`, { defaultValue: trail.activityType })} size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
+                                    ) : (
+                                        <Typography variant="body2" color="text.secondary">—</Typography>
+                                    )}
+                                </TableCell>
                                 <TableCell align="right">
+                                    <Typography variant="body2">{trail.viewCount || 0}</Typography>
+                                </TableCell>
+                                <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                                     <Typography variant="body2" color="text.secondary" noWrap>
                                         {estimateDuration(trail.length, trail.elevationGain, trail.activityType) ?? '—'}
                                     </Typography>
@@ -296,7 +307,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                     })}
                     {sortedTrails.length === 0 && (
                         <TableRow>
-                            <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                            <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
                                 <Typography color="text.secondary">{t('home.noTrailsFound', 'No trails found')}</Typography>
                             </TableCell>
                         </TableRow>

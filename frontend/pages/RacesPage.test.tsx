@@ -8,7 +8,7 @@
 import React, { useEffect } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
 import i18n from 'i18next';
@@ -129,6 +129,7 @@ function makeEvent(overrides: Partial<EventSummary> = {}): EventSummary {
         distances: [{ label: '10 km', ticketStatus: null }],
         registrationUrl: null,
         registrationStatus: null,
+        registrationOpens: null,
         registrationCloses: null,
         resultsUrl: null,
         galleries: [],
@@ -168,21 +169,32 @@ function NavigateCapture({ navigateRef }: { navigateRef: { current: ((to: string
     return null;
 }
 
+// #1925: captures the router's current pathname so a test can click a rendered <a> (the
+// CardActionArea's RouterLink) and confirm history actually moved, without needing a second
+// matched <Route> for the destination to render into.
+function LocationCapture({ pathnameRef }: { pathnameRef: { current: string | null } }) {
+    const location = useLocation();
+    useEffect(() => { pathnameRef.current = location.pathname; }, [location.pathname, pathnameRef]);
+    return null;
+}
+
 function renderRacesPage(initialPath: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const theme = createAppTheme('light');
     const navigateRef: { current: ((to: string) => void) | null } = { current: null };
+    const pathnameRef: { current: string | null } = { current: null };
     const utils = render(
         <MemoryRouter initialEntries={[initialPath]}>
             <QueryClientProvider client={queryClient}>
                 <ThemeProvider theme={theme}>
                     <NavigateCapture navigateRef={navigateRef} />
+                    <LocationCapture pathnameRef={pathnameRef} />
                     <RacesPage mode="light" onToggleMode={() => {}} />
                 </ThemeProvider>
             </QueryClientProvider>
         </MemoryRouter>
     );
-    return { ...utils, navigateRef };
+    return { ...utils, navigateRef, pathnameRef };
 }
 
 describe('RacesPage URL->state hydration effect (#1026, #1235)', () => {
@@ -689,6 +701,168 @@ describe('RacesPage list view Register button respects per-race NotStarted ticke
     });
 });
 
+// #1926: a NotStarted-status event hid the Register button (via #1601's isAllUnavailableForRegistration
+// gate) with nothing to explain why — the visitor just saw no registration UI at all. Only the
+// visible card chip (RacesPage.tsx's non-swipe branch) is exercised here: SwipeableCard
+// (components/SwipeableCard.tsx:126) doesn't mount leftActions into the DOM at all until the card
+// is actually swiped, so the hidden swipe-reveal counterpart never shows up in these queries.
+describe('RacesPage list view shows a "Registration opens" chip for NotStarted status (#1926)', () => {
+    function makeNotStartedEvent(overrides: Partial<EventSummary> = {}): EventSummary {
+        return makeEvent({
+            registrationUrl: 'https://example.com/register',
+            registrationStatus: 'NotStarted',
+            registrationOpens: '2026-12-10T00:00:00Z',
+            daysUntil: 10,
+            distances: [{ label: '10 km', ticketStatus: 'NotStarted' }],
+            ...overrides,
+        });
+    }
+
+    it('shows the chip when registrationStatus is NotStarted and registrationOpens is set', async () => {
+        mockEvents.current = [makeNotStartedEvent()];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+        expect(screen.getByText(/Registration opens/)).not.toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    it('renders nothing when registrationStatus is NotStarted but registrationOpens is null (regression guard)', async () => {
+        mockEvents.current = [makeNotStartedEvent({ registrationOpens: null })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    it('does not show the chip for Open status, unchanged from before #1926', async () => {
+        mockEvents.current = [makeNotStartedEvent({
+            registrationStatus: 'Open',
+            distances: [{ label: '10 km', ticketStatus: null }],
+        })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    it('does not show the chip for Closed status, unchanged from before #1926', async () => {
+        mockEvents.current = [makeNotStartedEvent({
+            registrationStatus: 'Closed',
+            distances: [{ label: '10 km', ticketStatus: 'Closed' }],
+        })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    it('does not show the chip for NotRequired status, unchanged from before #1926', async () => {
+        mockEvents.current = [makeNotStartedEvent({ registrationStatus: 'NotRequired' })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    it('does not show the chip for Invitational status, unchanged from before #1926', async () => {
+        mockEvents.current = [makeNotStartedEvent({ registrationStatus: 'Invitational' })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    // Review round 4 (PR #1936): back to gating the chip on isAllUnavailableForRegistration(distances)
+    // (round 2's approach) — round 3's unconditional top branch broke a Series race whose own
+    // per-race RegistrationOpensMinutesBeforeRace window had already opened while the edition-level
+    // registrationStatus was still NotStarted (EditionStatusHelpers.cs:103-126): that race's
+    // distances entry reads as available, so isAllUnavailableForRegistration is false and distances
+    // null/empty — never having had a chance to read as "all unavailable" — must fall through to the
+    // Register-button branch exactly as #1601 intended, not show the opens-chip.
+    it('shows the Register button, not the chip, when NotStarted and distances is null', async () => {
+        mockEvents.current = [makeNotStartedEvent({ distances: null })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    it('shows the Register button, not the chip, when NotStarted and distances is empty', async () => {
+        mockEvents.current = [makeNotStartedEvent({ distances: [] })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    // Review round 3 (PR #1936): an org can set a NotStarted edition's opening date before it has
+    // published the registration link itself — the chip previously lived behind
+    // `registrationUrl && ...`, so a null registrationUrl hid it even though registrationOpens was
+    // known. The chip must render independently of registrationUrl, as long as distances still
+    // reads as all-unavailable (the default fixture here: a single NotStarted distance).
+    it('shows the chip even when registrationUrl is not yet set (Bug 2 regression guard)', async () => {
+        mockEvents.current = [makeNotStartedEvent({ registrationUrl: null })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText(/Registration opens/)).not.toBeNull());
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+
+    // Review round 4 (PR #1936): the Series-race scenario that round 3's unconditional chip broke —
+    // the edition-level registrationStatus is still NotStarted (with registrationOpens set), but
+    // this particular race's own distance entry is Available (its per-race registration window has
+    // already opened per RegistrationOpensMinutesBeforeRace). isAllUnavailableForRegistration must
+    // read false here, so the chip must stay out of the way and the Register button must render.
+    it('shows the Register button, not the chip, for a Series race whose own distance is Available despite edition-level NotStarted', async () => {
+        mockEvents.current = [makeNotStartedEvent({
+            distances: [
+                { label: '10 km', ticketStatus: 'NotStarted' },
+                { label: '21 km', ticketStatus: 'Available' },
+            ],
+        })];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Register')).not.toBeNull());
+        expect(screen.queryByText(/Registration opens/)).toBeNull();
+    });
+
+    // #1937: the block above only ever exercised the always-visible card chip. SwipeableCard
+    // (components/SwipeableCard.tsx:126-153) doesn't mount leftActions into the DOM until the card
+    // is actually swiped past LEFT_THRESHOLD (60px) — this drives that swipe via the
+    // `swipeable-card-surface` test id (SwipeableCard.test.tsx covers SwipeableCard's own mount
+    // mechanics in isolation) and asserts the same "Registration opens" chip (RacesPage.tsx:1618)
+    // renders inside the revealed leftActions slot, not just the card's own always-visible copy.
+    it('shows the "Registration opens" chip inside the swipe-reveal leftActions slot', async () => {
+        mockEvents.current = [makeNotStartedEvent()];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event')).not.toBeNull());
+
+        // Before swiping, only the always-visible card chip (RacesPage.tsx:1770) has rendered —
+        // the leftActions copy (RacesPage.tsx:1635) isn't in the DOM yet because SwipeableCard
+        // hasn't mounted it.
+        expect(screen.getAllByText(/Registration opens/)).toHaveLength(1);
+
+        const surfaces = screen.getAllByTestId('swipeable-card-surface');
+        expect(surfaces.length).toBeGreaterThan(0);
+        const surface = surfaces[0];
+
+        act(() => {
+            fireEvent.touchStart(surface, { touches: [{ clientX: 200, clientY: 0 }] });
+            // deltaX = 130 - 200 = -70, past the 60px LEFT_THRESHOLD.
+            fireEvent.touchMove(surface, { touches: [{ clientX: 130, clientY: 0 }] });
+            fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 130, clientY: 0 }] });
+        });
+
+        // After the swipe, both the always-visible chip and the newly-mounted leftActions chip
+        // are present — the second match is the swipe-reveal slot this test targets.
+        await waitFor(() => expect(screen.getAllByText(/Registration opens/)).toHaveLength(2));
+        expect(screen.queryByText('Register')).toBeNull();
+    });
+});
+
 // #1664: PR #1661's list-card redesign incidentally fixed a pre-existing regression where the
 // series-race branch (RacesPage.tsx:1398, row.kind === 'series-race') rendered none of the
 // Cancelled chip, Unconfirmed chip, or Announcement alert that the regular-event branch already
@@ -741,5 +915,73 @@ describe('RacesPage series-race row renders Cancelled/Unconfirmed/Announcement (
 
         await waitFor(() => expect(screen.getByText('Series Race One')).not.toBeNull());
         expect(screen.getByText('Route changed this year due to construction')).not.toBeNull();
+    });
+});
+
+// #1925: CardActionArea previously navigated purely via an onClick handler, with no `href` —
+// browsers have nothing to attach "open in new tab"/"copy link" to, and middle-click/ctrl-click
+// silently did nothing. Converting to `component={RouterLink} to=...` renders a real `<a>`.
+describe('RacesPage event cards render as real anchors, not div-only onClick (#1925)', () => {
+    it('renders the default list-view event card as an <a href="/events/<slug>">', async () => {
+        mockEvents.current = [runningEvent];
+        const { container } = renderRacesPage('/events?activity=Running');
+
+        await waitFor(() => expect(screen.getByText('Midnight Sun Run')).not.toBeNull());
+
+        const link = container.querySelector('a[href="/events/midnight-sun-run"]');
+        expect(link).not.toBeNull();
+        expect(link!.tagName).toBe('A');
+    });
+
+    it('still navigates client-side on a plain left-click of the card', async () => {
+        mockEvents.current = [runningEvent];
+        const { container, pathnameRef } = renderRacesPage('/events?activity=Running');
+
+        await waitFor(() => expect(screen.getByText('Midnight Sun Run')).not.toBeNull());
+        expect(pathnameRef.current).toBe('/events');
+
+        const link = container.querySelector('a[href="/events/midnight-sun-run"]') as HTMLAnchorElement;
+        fireEvent.click(link);
+
+        await waitFor(() => expect(pathnameRef.current).toBe('/events/midnight-sun-run'));
+    });
+
+    it('renders the "recently completed" (justRaced) card as a real anchor', async () => {
+        const justRacedEvent = makeEvent({
+            id: 'event-just-raced', slug: 'just-raced-run', name: 'Just Raced Run',
+            daysUntil: -1, displayDate: '2026-11-20', nextEditionDate: '2026-11-20',
+            recentlyCompletedSeriesRace: null,
+        });
+        mockEvents.current = [justRacedEvent];
+        const { container } = renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Just Raced Run')).not.toBeNull());
+
+        const link = container.querySelector('a[href="/events/just-raced-run"]');
+        expect(link).not.toBeNull();
+    });
+
+    it('renders a series-race list-view card as a real anchor pointing at the parent event slug', async () => {
+        const seriesEvent = makeEvent({
+            id: 'event-series', slug: 'series-run', name: 'Series Run', type: 'Series',
+            seriesRaces: [{
+                raceId: 'race-1',
+                raceName: 'Series Race One',
+                raceNameEn: null,
+                dateOfRace: '2026-12-01',
+                startTime: null,
+                distanceLabel: '10 km',
+                trailElevationGain: null,
+                ticketStatus: 'Open',
+                registrationUrl: null,
+            }],
+        });
+        mockEvents.current = [seriesEvent];
+        const { container } = renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Series Race One')).not.toBeNull());
+
+        const link = container.querySelector('a[href="/events/series-run"]');
+        expect(link).not.toBeNull();
     });
 });

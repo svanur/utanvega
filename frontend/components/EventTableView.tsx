@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
     TableSortLabel, Paper, Typography, Chip, IconButton, Tooltip, Stack,
@@ -269,11 +269,8 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                     {holidaySeparator}
                                     <TableRow
                                         hover
-                                        tabIndex={0}
-                                        role="link"
                                         sx={{ cursor: 'pointer', bgcolor: idx % 2 === 1 ? 'action.hover' : 'transparent' }}
                                         onClick={() => navigate(`/events/${event.slug}`)}
-                                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/events/${event.slug}`); } }}
                                 >
                                     <TableCell sx={{ p: 0.5 }} />
                                     <TableCell sx={{ p: 0.5 }} onClick={e => e.stopPropagation()}>
@@ -311,11 +308,13 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                             <ActivityIcons activityTypes={event.activityTypes} activityType={event.activityType} />
                                             <Stack spacing={0.25}>
                                                 <Typography variant="body2" fontWeight={700} noWrap sx={{ maxWidth: 280 }}>
-                                                    {loc(event.name, event.nameEn) ?? event.name}
-                                                    {' '}
-                                                    <svg width="6" height="6" viewBox="0 0 24 24" style={{ display: 'inline', verticalAlign: 'middle', marginBottom: 1, opacity: 0.5 }}><circle cx="12" cy="12" r="8" fill="currentColor" /></svg>
-                                                    {' '}
-                                                    {loc(race.raceName, race.raceNameEn) ?? race.raceName}
+                                                    <RouterLink to={`/events/${event.slug}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'inherit' }}>
+                                                        {loc(event.name, event.nameEn) ?? event.name}
+                                                        {' '}
+                                                        <svg width="6" height="6" viewBox="0 0 24 24" style={{ display: 'inline', verticalAlign: 'middle', marginBottom: 1, opacity: 0.5 }}><circle cx="12" cy="12" r="8" fill="currentColor" /></svg>
+                                                        {' '}
+                                                        {loc(race.raceName, race.raceNameEn) ?? race.raceName}
+                                                    </RouterLink>
                                                 </Typography>
                                                 <Chip label={t(`races.eventTypes.Series`, 'Series')} size="small" color={getEventTypeColor('Series')} variant="outlined" sx={{ fontSize: '0.65rem', height: 18, alignSelf: 'flex-start' }} />
                                             </Stack>
@@ -382,8 +381,6 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                 {holidaySeparator}
                                 <TableRow
                                     hover
-                                    tabIndex={0}
-                                    role="link"
                                     sx={{
                                         cursor: 'pointer',
                                         '& td': { borderBottom: isExpanded ? 0 : undefined },
@@ -393,7 +390,6 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                         ...(isEffectivelyCancelled(event) && { opacity: 0.6 }),
                                     }}
                                     onClick={() => navigate(`/events/${event.slug}`)}
-                                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/events/${event.slug}`); } }}
                                 >
                                     <TableCell sx={{ p: 0.5 }}>
                                         <IconButton
@@ -454,7 +450,9 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                             ...(isEffectivelyCancelled(event) && { textDecoration: 'line-through' }),
                                                         }}
                                                     >
-                                                        {loc(event.name, event.nameEn) ?? event.name}
+                                                        <RouterLink to={`/events/${event.slug}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'inherit' }}>
+                                                            {loc(event.name, event.nameEn) ?? event.name}
+                                                        </RouterLink>
                                                     </Typography>
                                                     {event.type === 'Advertisement' && (
                                                         <Chip label={t('races.eventTypes.Advertisement', 'Sponsored')} size="small" color="warning" sx={{ height: 18, fontSize: '0.65rem' }} />
@@ -529,7 +527,25 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                     {/* Links */}
                                     <TableCell align="center">
                                         <Stack alignItems="center" spacing={0.5}>
-                                            {event.registrationUrl && event.daysUntil != null && event.daysUntil >= 0 && isRegistrationRequired(event.registrationStatus) ? (
+                                            {/* #1926 review round 4: the opens-chip's gate is isAllUnavailableForRegistration(distances)
+                                                — same as round 2 — but deliberately does NOT require event.registrationUrl, unlike the
+                                                registrationUrl-gated chain below. Two reasons that must both hold:
+                                                (a) an org can set a NotStarted edition's opening date before publishing the
+                                                    registration link itself (round 3's bug — registrationUrl would otherwise gate it out);
+                                                (b) a Series race can have its own RegistrationOpensMinutesBeforeRace window already open
+                                                    (EditionStatusHelpers.cs:103-126) even while the edition-level registrationStatus is
+                                                    still NotStarted — that race's distances entry won't read as unavailable, so
+                                                    isAllUnavailableForRegistration is false and this chip correctly stays out of the way
+                                                    of that race's own working Register button (round 3's unconditional top branch broke
+                                                    this). */}
+                                            {isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens ? (
+                                                <Chip
+                                                    label={t('races.registrationOpensOn', { date: formatNextDate(event.registrationOpens.slice(0, 10), t) })}
+                                                    size="small"
+                                                    color="info"
+                                                    variant="outlined"
+                                                />
+                                            ) : event.registrationUrl && event.daysUntil != null && event.daysUntil >= 0 && isRegistrationRequired(event.registrationStatus) ? (
                                                 isAllSoldOut(event.distances) ? (
                                                     <Chip
                                                         label={t('races.ticketStatus.SoldOut', 'Sold out')}
@@ -581,7 +597,8 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                     360°
                                                 </Button>
                                             )}
-                                            {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl && (
+                                            {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl &&
+                                                !(isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens) && (
                                                 <Typography variant="body2" color="text.secondary">—</Typography>
                                             )}
                                         </Stack>

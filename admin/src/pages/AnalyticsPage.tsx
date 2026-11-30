@@ -1,8 +1,10 @@
 ﻿import { useState, useEffect } from 'react';
 import {
     Box, Typography, Paper, Grid, Skeleton, Chip, Table, TableBody,
-    TableCell, TableContainer, TableHead, TableRow, Stack, Button, Tooltip as MuiTooltip
+    TableCell, TableContainer, TableHead, TableRow, Stack, Button, Tooltip as MuiTooltip,
+    useTheme
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -16,6 +18,7 @@ import {
     Tooltip, ResponsiveContainer, Cell, Area, AreaChart, Line
 } from 'recharts';
 import { apiFetch } from '../hooks/api';
+import StatCard from '../components/StatCard';
 
 const VERCEL_ANALYTICS_URL = import.meta.env.VITE_VERCEL_ANALYTICS_URL as string | undefined;
 
@@ -69,43 +72,6 @@ interface AnalyticsData {
     trendingTrails: TrendingTrail[];
 }
 
-function StatCard({ title, value, subtitle, icon, color }: {
-    title: string;
-    value: string | number;
-    subtitle?: string;
-    icon: React.ReactNode;
-    color: string;
-}) {
-    return (
-        <Paper elevation={2} sx={{ p: 2.5, height: '100%' }}>
-            <Stack direction="row" alignItems="flex-start" justifyContent="space-between">
-                <Box>
-                    <Typography variant="caption" color="text.secondary" fontWeight={500}>
-                        {title}
-                    </Typography>
-                    <Typography variant="h4" fontWeight="bold" sx={{ mt: 0.5 }}>
-                        {value}
-                    </Typography>
-                    {subtitle && (
-                        <Typography variant="caption" color="text.secondary">
-                            {subtitle}
-                        </Typography>
-                    )}
-                </Box>
-                <Box sx={{
-                    p: 1,
-                    borderRadius: 2,
-                    bgcolor: `${color}15`,
-                    color: color,
-                    display: 'flex',
-                }}>
-                    {icon}
-                </Box>
-            </Stack>
-        </Paper>
-    );
-}
-
 function WeekChangeChip({ thisWeek, lastWeek }: { thisWeek: number; lastWeek: number }) {
     if (lastWeek === 0 && thisWeek === 0) return <Chip label="—" size="small" variant="outlined" />;
     if (lastWeek === 0) return <Chip label="New" size="small" color="info" />;
@@ -149,9 +115,14 @@ const HOUR_LABELS = Array.from({ length: 24 }, (_, i) =>
 const MONDAY_FIRST_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const COLORS = ['#2e7d32', '#43a047', '#66bb6a', '#81c784', '#a5d6a7', '#c8e6c9', '#e8f5e9', '#f1f8e9', '#f9fbe7', '#fffde7'];
-
 export default function AnalyticsPage() {
+    const theme = useTheme();
+
+    // No single palette token covers a 10-step sequential ramp, so this fades
+    // primary.main (forest green) toward transparent via alpha() instead of a
+    // literal hex gradient — still dark-mode-safe (CLAUDE.md) and gives each of
+    // the Top 10 bars a visually distinct shade. See #1908.
+    const COLORS = Array.from({ length: 10 }, (_, i) => alpha(theme.palette.primary.main, 1 - i * 0.09));
     const [data, setData] = useState<AnalyticsData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -171,7 +142,7 @@ export default function AnalyticsPage() {
                     not shift when the data arrives. */}
                 <Grid container spacing={2} columns={10} mb={3}>
                     {[1, 2, 3, 4, 5].map(i => (
-                        <Grid item xs={5} md={2} key={i}>
+                        <Grid item xs={10} sm={5} md={2} key={i}>
                             <Skeleton variant="rounded" height={100} />
                         </Grid>
                     ))}
@@ -250,37 +221,44 @@ export default function AnalyticsPage() {
 
             {/* Summary cards — most recent first, cumulative figures after.
                 A 10-column grid rather than the default 12: five cards divide
-                into it evenly (md=2), which 12 cannot do, while xs=5 keeps the
-                familiar two-per-row on a phone. */}
+                into it evenly (md=2), which 12 cannot do. Below the sm breakpoint (<600px,
+                i.e. phones) tiles stack one-per-row (xs=10) — at 375px two xs=5 tiles were only
+                ~155px of content width each, too tight for titles/subtitles like "Answers vs
+                Shares" or the longest line here ("Views, Last 7 Days") without crowding. sm=5
+                keeps the familiar two-per-row for tablets, md=2 is unchanged. See #1900. */}
             <Grid container spacing={2} columns={10} mb={3}>
-                <Grid item xs={5} md={2}>
+                <Grid item xs={10} sm={5} md={2}>
                     <StatCard
                         title="Views Today"
                         value={summary.viewsToday.toLocaleString()}
                         subtitle={dayChange}
                         icon={<TodayIcon />}
-                        color="#0288d1"
+                        color={theme.palette.info.main}
                     />
                 </Grid>
-                <Grid item xs={5} md={2}>
+                <Grid item xs={10} sm={5} md={2}>
                     <StatCard
                         title="Views, Last 7 Days"
                         value={summary.viewsThisWeek.toLocaleString()}
                         subtitle={weekChange}
                         icon={<CalendarTodayIcon />}
-                        color="#2e7d32"
+                        color={theme.palette.success.main}
                     />
                 </Grid>
-                <Grid item xs={5} md={2}>
+                {/* #1976d2 was MUI's default primary blue, but this app's theme overrides
+                    primary.main to forest green (App.tsx) — mapping to primary.main here would
+                    silently turn this tile green. info.main is the closest semantic blue the
+                    theme still resolves to its MUI default. See #1899. */}
+                <Grid item xs={10} sm={5} md={2}>
                     <StatCard
                         title="Total Views"
                         value={summary.totalViews.toLocaleString()}
                         subtitle="All time"
                         icon={<VisibilityIcon />}
-                        color="#1976d2"
+                        color={theme.palette.info.main}
                     />
                 </Grid>
-                <Grid item xs={5} md={2}>
+                <Grid item xs={10} sm={5} md={2}>
                     <StatCard
                         title="Unique Visitors"
                         value={summary.uniqueVisitors.toLocaleString()}
@@ -288,16 +266,16 @@ export default function AnalyticsPage() {
                         // anything older counts as views but no longer as a visitor.
                         subtitle="Last 90 days"
                         icon={<PeopleIcon />}
-                        color="#9c27b0"
+                        color={theme.palette.secondary.main}
                     />
                 </Grid>
-                <Grid item xs={5} md={2}>
+                <Grid item xs={10} sm={5} md={2}>
                     <StatCard
                         title="Avg Views / Trail"
                         value={summary.avgViewsPerTrail}
                         subtitle={`Across ${summary.trailsWithViews} trails`}
                         icon={<RouteIcon />}
-                        color="#ed6c02"
+                        color={theme.palette.warning.main}
                     />
                 </Grid>
             </Grid>
@@ -323,19 +301,24 @@ export default function AnalyticsPage() {
                         <Tooltip
                             labelFormatter={(label) => new Date(String(label)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
                         />
+                        {/* info.main for the same reason as the StatCard tiles above: #1976d2
+                            was MUI's default primary blue before this app's theme overrode
+                            primary.main to forest green. See #1899/#1908. */}
                         <Area
                             type="monotone"
                             dataKey="views"
-                            stroke="#1976d2"
-                            fill="#1976d2"
+                            stroke={theme.palette.info.main}
+                            fill={theme.palette.info.main}
                             fillOpacity={0.15}
                             strokeWidth={2}
                             name="Views"
                         />
+                        {/* secondary.main is MUI's default purple (#9c27b0) — the theme never
+                            overrides secondary, so this resolves to the same colour. See #1908. */}
                         <Line
                             type="monotone"
                             dataKey="uniqueVisitors"
-                            stroke="#9c27b0"
+                            stroke={theme.palette.secondary.main}
                             strokeWidth={2}
                             dot={false}
                             name="Unique Visitors"
@@ -364,7 +347,7 @@ export default function AnalyticsPage() {
                                     {filledHourlyViews.map((entry, index) => (
                                         <Cell
                                             key={index}
-                                            fill={`rgba(46, 125, 50, ${0.3 + (entry.views / maxHourlyViews) * 0.7})`}
+                                            fill={alpha(theme.palette.success.main, 0.3 + (entry.views / maxHourlyViews) * 0.7)}
                                         />
                                     ))}
                                 </Bar>
@@ -392,7 +375,7 @@ export default function AnalyticsPage() {
                                                 sx={{
                                                     height: 28,
                                                     borderRadius: 1,
-                                                    bgcolor: `rgba(46, 125, 50, ${0.3 + (d.views / maxDayOfWeekViews) * 0.7})`,
+                                                    bgcolor: alpha(theme.palette.success.main, 0.3 + (d.views / maxDayOfWeekViews) * 0.7),
                                                 }}
                                             />
                                             <Typography variant="caption" color="text.secondary" fontSize={11}>

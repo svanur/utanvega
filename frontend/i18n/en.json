@@ -163,6 +163,7 @@
         "kmAway": "km away",
         "distanceToTrailhead": "Distance to trailhead",
         "nearMe": "Near me",
+        "popularity": "Popularity",
         "routeMap": "Route Map",
         "fullscreenMap": "Fullscreen map",
         "closeFullscreen": "Close fullscreen",
@@ -830,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_0": {
+                "title": "Jóladagatal advent quiz, smarter trail/event tables, and tip-form fixes",
+                "description": "A new Jóladagatal advent calendar brings a daily quiz with prizes through December — answer each day's question to earn an entry, with a rules page explaining how it works. The trails table view adds a popularity column and clickable sort headers, scales better on narrow screens, and no longer shows duplicate difficulty/activity-type chips. Event and race cards, rows, and table views now support right-click \"open in new tab\" and show a \"Registration opens\" chip ahead of time. The tip-reporting form now remembers what you were writing if you close it, and reopens automatically after a successful send. Favorites no longer flash empty on load."
+            },
             "v1_18_2": {
                 "title": "Clearer registration status, no more dead-end Register buttons",
                 "description": "Event detail pages now show the registration-status chip for single-edition events too — it was being skipped there entirely before. When registration hasn't opened yet, the chip shows the actual opening date instead of a generic message, and the Register button stays hidden until that date arrives, matching the behavior already used on the races list and event table."
@@ -1076,7 +1081,8 @@
                 "trails": "Trails",
                 "locations": "Locations",
                 "historyPage": "Past Events",
-                "photographers": "Photographers"
+                "photographers": "Photographers",
+                "advent": "Advent calendar"
             }
         }
     },
@@ -2082,5 +2088,47 @@
         "openGalleryAriaLabel": "Open the {{event}} photo gallery (opens in a new tab)",
         "viewEdition": "View edition",
         "viewEditionAriaLabel": "View the {{event}} edition on this site"
+    },
+    "advent": {
+        "pageTitle": "Hlaupadagskra.is 2026 Advent Calendar",
+        "tabCalendar": "Calendar",
+        "tabRules": "Rules & prizes",
+        "doorAriaOpen": "Day {{day}}",
+        "doorAriaWon": "Day {{day}} — you won this one!",
+        "doorAriaLocked": "Day {{day}} — not open yet",
+        "doorTitle": "December {{day}}",
+        "close": "Close",
+        "usingEmail": "Using {{email}} for your entries.",
+        "notYou": "Not you?",
+        "emailLabel": "Your email",
+        "emailHelper": "We need your email once to register your ticket — it's reused automatically on every later day.",
+        "emailInvalid": "Enter a valid email address.",
+        "loading": "Loading today's question…",
+        "loadError": "Couldn't load today's question. Try again later.",
+        "retry": "Try again",
+        "wrongAnswer": "Wrong answer, try again",
+        "correctTitle": "Correct!",
+        "correctBody": "You've won a ticket in today's draw.",
+        "shareButton": "Share for a bonus ticket",
+        "shareText": "I just won a ticket in the Hlaupadagskra.is 2026 Advent Calendar! Try it yourself.",
+        "rules": {
+            "title": "Rules & prizes",
+            "intro": "Open a new door every day from December 1–24, 2026 and answer a short question about running, gear, or the site itself. Every door links to something real to explore further.",
+            "prizesTitle": "Prizes",
+            "prizes": [
+                "HOKA running shoes",
+                "Stance socks",
+                "Trail running scratch card",
+                "Road running scratch card",
+                "2 race entries",
+                "R8iant gift package: box, bottle, and socks"
+            ],
+            "mechanic": "Each correct answer earns exactly one ticket per day — wrong answers can be retried immediately, as often as you like, with no penalty. A correct answer automatically enters you in the draw and subscribes your email to the Hlaupadagskra.is newsletter list.",
+            "shareBonus": "Once you've won a day's ticket, sharing the calendar earns you one bonus ticket for that same day.",
+            "signup": "Signing up for the newsletter happens automatically when you win your first ticket — there's no separate opt-in checkbox.",
+            "draw": "All tickets go into a prize draw on December 25, 2026. Winners are contacted directly by email.",
+            "privacyPrefix": "See our",
+            "privacyLink": "privacy policy"
+        }
     }
 }

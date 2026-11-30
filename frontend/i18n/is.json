@@ -163,6 +163,7 @@
         "kmAway": "km í burtu",
         "distanceToTrailhead": "Fjarlægð frá mér",
         "nearMe": "Nálægt mér",
+        "popularity": "Vinsældir",
         "routeMap": "Leiðarkort",
         "fullscreenMap": "Heilskjár kort",
         "closeFullscreen": "Loka heilskjá",
@@ -830,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_0": {
+                "title": "Jólaleikur hlaupadagskra.is, lagfæringar á ábendingaforminu og hægri smellur á viðburðalista",
+                "description": "Nýr jólaleikur á vefnum frá 1 - 24 desember með glæsilegum vinningum. Viðburða- og hlaupakort, línur og töflur styðja nú hægrismell til að opna í nýjum flipa. Skráningarupplýsingar birtast nú í viðburðalista. Ábendingaformið opnast sjálfkrafa aftur eftir að ábending er send inn."
+            },
             "v1_18_2": {
                 "title": "Skýrari skráningarstaða og réttari skráningarhnappur",
                 "description": "Skráningarhnappur á nú að birtast aðeins þegar 'skráningargluginn' er opinn. Ef það er komin dagsetning fyrir 'Skráning opnar' þá birtum við þá dagsetningu."
@@ -1076,7 +1081,8 @@
                 "trails": "Leiðir",
                 "locations": "Staðsetningar",
                 "historyPage": "Fyrri viðburðir",
-                "photographers": "Ljósmyndarar"
+                "photographers": "Ljósmyndarar",
+                "advent": "Jóladagatal"
             }
         }
     },
@@ -2082,5 +2088,47 @@
         "openGalleryAriaLabel": "Opna myndasafn fyrir {{event}} (opnast í nýjum flipa)",
         "viewEdition": "Skoða útgáfu",
         "viewEditionAriaLabel": "Skoða útgáfu {{event}} á þessari síðu"
+    },
+    "advent": {
+        "pageTitle": "Jóladagatal Hlaupadagskra.is 2026",
+        "tabCalendar": "Dagatal",
+        "tabRules": "Reglur og vinningar",
+        "doorAriaOpen": "Dagur {{day}}",
+        "doorAriaWon": "Dagur {{day}} — þú vannst þennan!",
+        "doorAriaLocked": "Dagur {{day}} — ekki opinn enn",
+        "doorTitle": "{{day}}. desember",
+        "close": "Loka",
+        "usingEmail": "Netfangið {{email}} er notað sem þátttökumiði.",
+        "notYou": "Ekki þú?",
+        "emailLabel": "Netfangið þitt",
+        "emailHelper": "Við þurfum netfangið þitt bara einu sinni til að skrá vinningsmiðann þinn — það er notað sjálfkrafa alla aðra daga.",
+        "emailInvalid": "Sláðu inn gilt netfang.",
+        "loading": "Sæki spurningu dagsins…",
+        "loadError": "Náði ekki að sækja spurningu dagsins. Prófaðu aftur síðar.",
+        "retry": "Reyna aftur",
+        "wrongAnswer": "Rangt svar, reyndu aftur",
+        "correctTitle": "Hárrétt!",
+        "correctBody": "Þú vannst einn vinningsmiða í pottinn.",
+        "shareButton": "Deila fyrir aukamiða",
+        "shareText": "Ég vann vinningsmiða í jóladagatali Hlaupadagskra.is 2026! Vilt þú ekki prófa líka?",
+        "rules": {
+            "title": "Reglur og vinningar",
+            "intro": "Opnaðu nýjar dyr á hverjum degi frá 1. – 24. desember 2026 og svaraðu stuttri spurningu um hlaup, búnað eða vefsíðuna sjálfa. Hverjar dyr tengjast einhverju atriði til að skoða nánar.",
+            "prizesTitle": "Vinningar",
+            "prizes": [
+                "HOKA Speedgoat Spike – negldir utanvegahlaupaskór frá Sportís.",
+                "Merino ullarhlaupasokkar frá Stance",
+                "Utanvegahlaupaskafkort frá Hlaupadagskra.is",
+                "Götuhlaupaskafkort frá Hlaupadagskra.is.",
+                "Tveir miðar í götu- eða utanvegahlaup árið 2027",
+                "Gjafapakki frá R8iant: R8iant kassi, brúsi og sokkar"
+            ],
+            "mechanic": "Þátttaka er ókeypis og opin öllum. Hver þátttakandi getur svarað einu sinni á dag og hvert rétt svar gildir sem einn möguleiki í útdrætti. Dregið verður úr þátttakendum að leik loknum þann 25. desember og verður haft samband við vinningshafa með tölvupósti.",
+            "shareBonus": "Þegar þú hefur svarað spurningu dagsins rétt getur þú deilt jólaleiknum og fengið einn aukamiða fyrir þann sama dag.",
+            "signup": "Með þátttöku samþykkir þú jafnframt skráningu þína' á póstlista Hlaupadagskra.is og Sportís, þar sem þú færð fréttir af hlaupum, viðburðum, nýjungum og tilboðum. Þú getur afskráð þig hvenær sem er.",
+            "draw": "Allir miðar fara í vinningspott sem dregið er úr 25. desember 2026. Haft verður samband við vinningshafa með tölvupósti.",
+            "privacyPrefix": "Sjá",
+            "privacyLink": "persónuverndarstefnu okkar"
+        }
     }
 }

@@ -16,7 +16,7 @@ function readFlagsFromCache(): FeatureFlags | undefined {
 }
 
 export function useFeatureFlags() {
-    const { data: flags = {}, status } = useQuery<FeatureFlags>({
+    const { data: flags = {}, status, isFetching } = useQuery<FeatureFlags>({
         queryKey: ['feature-flags'],
         queryFn: async () => {
             const res = await fetch(`${API_URL}/api/v1/features`);
@@ -36,5 +36,9 @@ export function useFeatureFlags() {
             return flags[name] ?? defaultValue;
         };
     }, [flags, loaded]);
-    return { flags, loaded, isEnabled };
+    // True on mount whenever a cached read seeded `flags` (loaded is already true then, from
+    // initialData) but the confirming server fetch hasn't landed yet — callers that must not act
+    // on a possibly-stale cached flag (e.g. a route guard for a shared link) should wait on this too.
+    const isFetchingFresh = isFetching && status === 'success';
+    return { flags, loaded, isEnabled, isFetchingFresh };
 }

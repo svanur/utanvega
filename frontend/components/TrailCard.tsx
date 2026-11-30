@@ -31,7 +31,7 @@ import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import ShareIcon from '@mui/icons-material/Share';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import VideocamIcon from '@mui/icons-material/Videocam';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Trail } from '../hooks/useTrails';
 import { useLocalize } from '../utils/localize';
@@ -263,7 +263,15 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                 onTouchMove={disableGestures ? undefined : handleTouchMove}
                 onTouchEnd={disableGestures ? undefined : handleTouchEnd}
             >
-                <CardActionArea onClick={handleClick} sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}>
+                {/*
+                    #1942: component="div" instead of the native <button> CardActionArea renders
+                    by default — the trail-name RouterLink (#1938) and the YouTube anchor below are
+                    real <a> elements, and an <a> nested inside a <button> is invalid HTML. MUI's
+                    ButtonBase (which CardActionArea wraps) already restores role="button",
+                    tabIndex=0, and Enter/Space keyboard activation for any non-button, non-href
+                    `component` override, so no manual keydown handler is needed here.
+                */}
+                <CardActionArea component="div" onClick={handleClick} sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}>
                     <CardContent sx={{ display: 'flex', flexDirection: 'column', flex: 1, ...(compact ? { p: 1.5, '&:last-child': { pb: 1.5 } } : {}), pr: 6 }}>
                         {/* 1st row: activity icon + Trail name + favorite/ticked */}
                         <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1}>
@@ -275,7 +283,19 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                                         fontWeight="bold"
                                         sx={{ fontSize: '0.85rem', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}
                                     >
-                                        {trail.name}
+                                        <RouterLink
+                                            to={`/trails/${trail.slug}`}
+                                            state={linkState}
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                if (Math.abs(swipeOffset) >= 10 || quickViewOpen) {
+                                                    e.preventDefault();
+                                                }
+                                            }}
+                                            style={{ color: 'inherit', textDecoration: 'inherit' }}
+                                        >
+                                            {trail.name}
+                                        </RouterLink>
                                     </Typography>
                                     <Box display="flex" alignItems="center" gap={0.25}>
                                         {trail.youtubeUrl && (
@@ -295,7 +315,19 @@ const TrailCardComponent: React.FC<TrailCardProps> = ({ trail, onToggleFavorite,
                                             <Box sx={{ color: 'text.secondary', pt: 0.3, flexShrink: 0 }}>{getActivityIcon(trail.activityType)}</Box>
                                         </Tooltip>
                                         <Typography variant="subtitle1" component="div" fontWeight="bold" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: { xs: 'normal', sm: 'nowrap' } }}>
-                                            {trail.name}
+                                            <RouterLink
+                                                to={`/trails/${trail.slug}`}
+                                                state={linkState}
+                                                onClick={e => {
+                                                    e.stopPropagation();
+                                                    if (Math.abs(swipeOffset) >= 10 || quickViewOpen) {
+                                                        e.preventDefault();
+                                                    }
+                                                }}
+                                                style={{ color: 'inherit', textDecoration: 'inherit' }}
+                                            >
+                                                {trail.name}
+                                            </RouterLink>
                                         </Typography>
                                     </Stack>
                                     <Box display="flex" alignItems="center" gap={0.5}>
