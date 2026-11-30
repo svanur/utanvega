@@ -832,8 +832,8 @@
         },
         "changelog": {
             "v1_19_0": {
-                "title": "Jóladagatal með spurningaleik, snjallari töflur og lagfæringar á ábendingaforminu",
-                "description": "Nýtt Jóladagatal færir daglegan spurningaleik með vinningum fram að jólum — svaraðu spurningu dagsins til að fá happdrættismiða, og reglurnar eru útskýrðar á sérstakri síðu. Leiðatöflan fær nú dálk fyrir vinsældir og smellanlegar fyrirsagnir til að raða, aðlagast betur litlum skjám og sýnir ekki lengur tvítekna erfiðleika-/tegundarflipa. Viðburða- og hlaupakort, línur og töflur styðja nú hægrismell til að opna í nýjum flipa, og merkið 'Skráning opnar' birtist áður en skráning hefst. Ábendingaformið man núna eftir því sem þú varst að skrifa þótt þú lokir því, og opnast sjálfkrafa aftur eftir að ábending er send. Vistaðir eftirlætir blikka ekki lengur tómir við fyrstu hleðslu."
+                "title": "Jólaleikur hlaupadagskra.is, lagfæringar á ábendingaforminu og hægri smellur á viðburðalista",
+                "description": "Nýr jólaleikur á vefnum frá 1 - 24 desember með glæsilegum vinningum. Viðburða- og hlaupakort, línur og töflur styðja nú hægrismell til að opna í nýjum flipa. Skráningarupplýsingar birtast nú í viðburðalista. Ábendingaformið opnast sjálfkrafa aftur eftir að ábending er send inn."
             },
             "v1_18_2": {
                 "title": "Skýrari skráningarstaða og réttari skráningarhnappur",
