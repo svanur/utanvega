@@ -831,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_0": {
+                "title": "Jóladagatal advent quiz, smarter trail/event tables, and tip-form fixes",
+                "description": "A new Jóladagatal advent calendar brings a daily quiz with prizes through December — answer each day's question to earn an entry, with a rules page explaining how it works. The trails table view adds a popularity column and clickable sort headers, scales better on narrow screens, and no longer shows duplicate difficulty/activity-type chips. Event and race cards, rows, and table views now support right-click \"open in new tab\" and show a \"Registration opens\" chip ahead of time. The tip-reporting form now remembers what you were writing if you close it, and reopens automatically after a successful send. Favorites no longer flash empty on load."
+            },
             "v1_18_2": {
                 "title": "Clearer registration status, no more dead-end Register buttons",
                 "description": "Event detail pages now show the registration-status chip for single-edition events too — it was being skipped there entirely before. When registration hasn't opened yet, the chip shows the actual opening date instead of a generic message, and the Register button stays hidden until that date arrives, matching the behavior already used on the races list and event table."
@@ -1077,7 +1081,8 @@
                 "trails": "Trails",
                 "locations": "Locations",
                 "historyPage": "Past Events",
-                "photographers": "Photographers"
+                "photographers": "Photographers",
+                "advent": "Advent calendar"
             }
         }
     },
