@@ -138,12 +138,22 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
 
     return (
         <TableContainer component={Paper} elevation={1} sx={{ borderRadius: 2, width: '100%', overflowX: 'auto' }}>
-            <Table size="small" sx={{ minWidth: 900 }}>
+            {/* #1958: minWidth now reflects the actual 10 data columns (was a stale 900 from before
+                activityType/duration/location/distance/popularity existed). activityType and
+                duration are also the two lowest-priority columns at narrow widths — hidden below
+                the `sm` breakpoint via explicit sx display rules rather than left to implicit
+                truncation, so a 375px viewport still scrolls (overflowX: 'auto' above), but over
+                fewer, honestly-sized columns. See PR body for the full rationale. */}
+            <Table size="small" sx={{ minWidth: { xs: 760, sm: 1050 } }}>
                 <TableHead>
                     <TableRow>
                         <TableCell padding="checkbox" />
                         {columns.map(col => (
-                            <TableCell key={col.field} align={col.align ?? 'left'}>
+                            <TableCell
+                                key={col.field}
+                                align={col.align ?? 'left'}
+                                sx={col.field === 'activityType' ? { display: { xs: 'none', sm: 'table-cell' } } : undefined}
+                            >
                                 <TableSortLabel
                                     active={sortField === col.field}
                                     direction={sortField === col.field ? sortDir : 'asc'}
@@ -153,7 +163,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                 </TableSortLabel>
                             </TableCell>
                         ))}
-                        <TableCell align="right">
+                        <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                             <TableSortLabel active={sortField === 'duration'} direction={sortField === 'duration' ? sortDir : 'asc'} onClick={() => onSortChange('duration')}>
                                 {t('filters.duration', 'Est. time')}
                             </TableSortLabel>
@@ -255,7 +265,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                         <Typography variant="body2" color="text.secondary">—</Typography>
                                     )}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                                     {trail.activityType ? (
                                         <Chip icon={getActivityIcon(trail.activityType)} label={t(`trail.activityType.${trail.activityType}`, { defaultValue: trail.activityType })} size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
                                     ) : (
@@ -265,7 +275,7 @@ const TrailTableView: React.FC<TrailTableViewProps> = ({ trails, favorites, onTo
                                 <TableCell align="right">
                                     <Typography variant="body2">{trail.viewCount || 0}</Typography>
                                 </TableCell>
-                                <TableCell align="right">
+                                <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                                     <Typography variant="body2" color="text.secondary" noWrap>
                                         {estimateDuration(trail.length, trail.elevationGain, trail.activityType) ?? '—'}
                                     </Typography>
