@@ -165,10 +165,10 @@ describe('TrailTableView difficulty/activityType columns (#1954)', () => {
     it('renders a difficulty chip and an activity type chip in the body row', () => {
         renderTable([makeTrail({ difficulty: 'Hard', activityType: 'Hiking' })]);
 
-        // The name cell already renders a difficulty/activityType chip (#1954 leaves that as-is),
-        // so assert on getAllByText rather than getByText — the new column duplicates the label.
-        expect(screen.getAllByText('Hard').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('Hiking').length).toBeGreaterThan(0);
+        // Since #1964, the name cell only renders terrainType/trailType chips; difficulty
+        // and activityType render once each, in their own columns — so a single match is expected.
+        expect(screen.getByText('Hard')).toBeTruthy();
+        expect(screen.getByText('Hiking')).toBeTruthy();
     });
 
     it('sorts rows by DIFFICULTY_ORDER when sortField is difficulty', () => {
