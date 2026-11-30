@@ -46,6 +46,25 @@ const DOOR_COUNT = 24;
 
 type AnswerState = 'idle' | 'submitting';
 
+/** The door dialog's "learn more" link — identical in the won and unanswered branches,
+ *  factored out once rather than duplicated (#1962). */
+function AdventLearnMoreButton({ dto, isIcelandic }: { dto: AdventQuestionDto; isIcelandic: boolean }) {
+    return (
+        <Button
+            component="a"
+            href={dto.linkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="outlined"
+            endIcon={<OpenInNewIcon />}
+            fullWidth
+            sx={{ minHeight: 44, textTransform: 'none' }}
+        >
+            {isIcelandic ? dto.linkLabelIs : dto.linkLabelEn}
+        </Button>
+    );
+}
+
 export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalendarPageProps) {
     const { t, i18n } = useTranslation();
     usePageTitle(t('advent.pageTitle'));
@@ -340,18 +359,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                         <Typography variant="body2" color="text.secondary" textAlign="center">
                                             {t('advent.correctBody')}
                                         </Typography>
-                                        <Button
-                                            component="a"
-                                            href={dto.linkUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            variant="outlined"
-                                            endIcon={<OpenInNewIcon />}
-                                            fullWidth
-                                            sx={{ minHeight: 44, textTransform: 'none' }}
-                                        >
-                                            {isIcelandic ? dto.linkLabelIs : dto.linkLabelEn}
-                                        </Button>
+                                        <AdventLearnMoreButton dto={dto} isIcelandic={isIcelandic} />
                                         <Button
                                             onClick={() => handleShare(day)}
                                             variant="contained"
@@ -418,18 +426,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                             <Typography color="error">{t('advent.wrongAnswer')}</Typography>
                                         )}
 
-                                        <Button
-                                            component="a"
-                                            href={dto.linkUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            variant="outlined"
-                                            endIcon={<OpenInNewIcon />}
-                                            fullWidth
-                                            sx={{ minHeight: 44, textTransform: 'none' }}
-                                        >
-                                            {isIcelandic ? dto.linkLabelIs : dto.linkLabelEn}
-                                        </Button>
+                                        <AdventLearnMoreButton dto={dto} isIcelandic={isIcelandic} />
                                     </Stack>
                                     );
                                 })()}
