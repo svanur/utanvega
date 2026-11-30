@@ -251,10 +251,10 @@ public class AdventHandlerTests : IDisposable
         var handler = CreateAnswerHandler(BeforeDay10, handlerMock, UnlockAll);
         var correctIndex = AdventQuestions.ForDay(10)!.CorrectIndex;
 
-        var outcome = await handler.Handle(
+        var result = await handler.Handle(
             new SubmitAdventAnswerCommand(10, correctIndex, "runner@example.com"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.Correct, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.Correct, result.Outcome);
         using var db = _factory.CreateContext();
         Assert.Single(db.AdventEntries);
     }
@@ -272,10 +272,10 @@ public class AdventHandlerTests : IDisposable
         var handler = CreateAnswerHandler(BeforeDay10, handlerMock, NoOverride);
         var correctIndex = AdventQuestions.ForDay(10)!.CorrectIndex;
 
-        var outcome = await handler.Handle(
+        var result = await handler.Handle(
             new SubmitAdventAnswerCommand(10, correctIndex, "runner@example.com"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.DayLocked, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.DayLocked, result.Outcome);
         using var db = _factory.CreateContext();
         Assert.Empty(db.AdventEntries);
     }
@@ -289,43 +289,47 @@ public class AdventHandlerTests : IDisposable
         var handler = CreateAnswerHandler(BeforeDay10, handlerMock);
         var correctIndex = AdventQuestions.ForDay(10)!.CorrectIndex;
 
-        var outcome = await handler.Handle(
+        var result = await handler.Handle(
             new SubmitAdventAnswerCommand(10, correctIndex, "runner@example.com"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.DayLocked, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.DayLocked, result.Outcome);
         using var db = _factory.CreateContext();
         Assert.Empty(db.AdventEntries);
         VerifySubscribeCallCount(handlerMock, 0);
     }
 
     [Fact]
-    public async Task SubmitAnswer_WrongIndex_ReturnsIncorrect_NoRowNoMailerLiteCall()
+    public async Task SubmitAnswer_WrongIndex_ReturnsIncorrect_NoRowNoMailerLiteCall_NoCorrectIndex()
     {
         var handlerMock = MockHandlerReturning(HttpStatusCode.Created, "{}");
         var handler = CreateAnswerHandler(OnDay10, handlerMock);
         var correctIndex = AdventQuestions.ForDay(10)!.CorrectIndex;
         var wrongIndex = (correctIndex + 1) % 4;
 
-        var outcome = await handler.Handle(
+        var result = await handler.Handle(
             new SubmitAdventAnswerCommand(10, wrongIndex, "runner@example.com"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.Incorrect, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.Incorrect, result.Outcome);
+        // #1960 AC: the correct index must never leak alongside a wrong guess.
+        Assert.Null(result.CorrectIndex);
         using var db = _factory.CreateContext();
         Assert.Empty(db.AdventEntries);
         VerifySubscribeCallCount(handlerMock, 0);
     }
 
     [Fact]
-    public async Task SubmitAnswer_CorrectIndexFirstTime_CreatesOneRow_CallsMailerLiteOnce()
+    public async Task SubmitAnswer_CorrectIndexFirstTime_CreatesOneRow_CallsMailerLiteOnce_ReturnsCorrectIndex()
     {
         var handlerMock = MockHandlerReturning(HttpStatusCode.Created, "{}");
         var handler = CreateAnswerHandler(OnDay10, handlerMock);
         var correctIndex = AdventQuestions.ForDay(10)!.CorrectIndex;
 
-        var outcome = await handler.Handle(
+        var result = await handler.Handle(
             new SubmitAdventAnswerCommand(10, correctIndex, "Runner@Example.com"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.Correct, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.Correct, result.Outcome);
+        // #1960 AC: the Correct outcome surfaces the index the frontend needs to reveal the answer.
+        Assert.Equal(correctIndex, result.CorrectIndex);
         using var db = _factory.CreateContext();
         var rows = db.AdventEntries.ToList();
         Assert.Single(rows);
@@ -345,10 +349,13 @@ public class AdventHandlerTests : IDisposable
         await firstHandler.Handle(new SubmitAdventAnswerCommand(10, correctIndex, "runner@example.com"), CancellationToken.None);
 
         var secondHandler = CreateAnswerHandler(OnDay10, handlerMock);
-        var outcome = await secondHandler.Handle(
+        var result = await secondHandler.Handle(
             new SubmitAdventAnswerCommand(10, correctIndex, "runner@example.com"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.Correct, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.Correct, result.Outcome);
+        // #1960 AC: a repeat visit to an already-won day still returns the index via this same
+        // Correct response — the dialog needs it to reveal the answer on every reopen, not just the first.
+        Assert.Equal(correctIndex, result.CorrectIndex);
         using var db = _factory.CreateContext();
         Assert.Single(db.AdventEntries);
     }
@@ -388,10 +395,10 @@ public class AdventHandlerTests : IDisposable
         await firstHandler.Handle(new SubmitAdventAnswerCommand(10, correctIndex, "runner@example.com"), CancellationToken.None);
 
         var secondHandler = CreateAnswerHandler(OnDay10, handlerMock);
-        var outcome = await secondHandler.Handle(
+        var result = await secondHandler.Handle(
             new SubmitAdventAnswerCommand(10, correctIndex, "Runner Example <Runner@Example.com>"), CancellationToken.None);
 
-        Assert.Equal(SubmitAdventAnswerOutcome.Correct, outcome);
+        Assert.Equal(SubmitAdventAnswerOutcome.Correct, result.Outcome);
         using var db = _factory.CreateContext();
         var rows = db.AdventEntries.ToList();
         Assert.Single(rows); // same mailbox — not a second entrant

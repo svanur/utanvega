@@ -15,9 +15,18 @@ interface AdventCalendarState {
     /** Captured once on the first attempted submission (correct or wrong) and reused silently
      *  on every later day — never re-prompted unless the visitor explicitly says "not you?". */
     email: string | null;
-    /** Days this browser has a confirmed correct answer for. A plain map rather than a Set so it
-     *  round-trips through JSON.stringify/parse without a custom (de)serializer. */
-    won: Record<number, true>;
+    /**
+     * Days this browser has a confirmed correct answer for, mapped to that day's correct choice
+     * index (#1960 — the won dialog reveals it). A plain map rather than a Set so it round-trips
+     * through JSON.stringify/parse without a custom (de)serializer.
+     *
+     * The type claims every value is a `number`, but — like `email` above — nothing here actually
+     * validates the parsed JSON's shape at runtime: a day won before #1960 shipped persisted a bare
+     * `true` instead, which still round-trips through storage untouched. {@link hasWon} and
+     * {@link getCorrectIndex} both guard against that old shape with a `typeof` check rather than
+     * trusting the type, so a pre-#1960 win still reopens as "won", just without a revealed index.
+     */
+    won: Record<number, number>;
 }
 
 const EMPTY_STATE: AdventCalendarState = { email: null, won: {} };
@@ -84,16 +93,27 @@ export function useAdventCalendar() {
         });
     }, []);
 
-    const markWon = useCallback((day: number) => {
+    const markWon = useCallback((day: number, correctIndex: number) => {
         setState(prev => {
-            if (prev.won[day]) return prev; // already recorded — no-op, matches the backend's idempotency
-            const next = { ...prev, won: { ...prev.won, [day]: true as const } };
+            if (day in prev.won) return prev; // already recorded — no-op, matches the backend's idempotency
+            const next = { ...prev, won: { ...prev.won, [day]: correctIndex } };
             writeToStorage(next);
             return next;
         });
     }, []);
 
-    const hasWon = useCallback((day: number) => Boolean(state.won[day]), [state.won]);
+    // Presence check, not truthiness (#1960) — `Boolean(state.won[day])` broke for a correct index
+    // of 0, since `Boolean(0)` is false. `in` only asks "does this key exist", so it still reports
+    // true regardless of what value — including a legacy `true` or the number 0 — sits behind it.
+    const hasWon = useCallback((day: number) => day in state.won, [state.won]);
 
-    return { email: state.email, won: state.won, setEmail, clearEmail, markWon, hasWon };
+    // Returns the stored correct index for an already-won day, or `undefined` when it isn't a
+    // number — either the day was never won, or it was won under the pre-#1960 shape (bare `true`).
+    // Callers (the dialog's won branch) must treat `undefined` as "omit the reveal line", not crash.
+    const getCorrectIndex = useCallback(
+        (day: number) => (typeof state.won[day] === 'number' ? state.won[day] : undefined),
+        [state.won],
+    );
+
+    return { email: state.email, won: state.won, setEmail, clearEmail, markWon, hasWon, getCorrectIndex };
 }
