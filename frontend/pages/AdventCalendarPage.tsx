@@ -364,6 +364,13 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                         <Typography variant="body2" color="text.secondary" textAlign="center">
                                             {t('advent.correctBody')}
                                         </Typography>
+                                        {/* width: '100%' required because this Stack is alignItems="center" (line 352) —
+                                            a centered Stack's children shrink to content width by default, so without
+                                            this override the Divider would collapse to a sliver instead of spanning
+                                            full width. Paired with the plain <Divider /> below at the unanswered-door
+                                            branch (its Stack has no alignItems override, i.e. default stretch, so no
+                                            width override is needed there). Changing either Stack's alignItems means
+                                            revisiting the other Divider's sx too. */}
                                         <Divider sx={{ width: '100%' }} />
                                         <AdventLearnMoreButton dto={dto} isIcelandic={isIcelandic} />
                                         <Button
@@ -432,6 +439,12 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                             <Typography color="error">{t('advent.wrongAnswer')}</Typography>
                                         )}
 
+                                        {/* No width override needed here because this Stack (line 386) has no
+                                            alignItems override, i.e. default stretch — children already span full
+                                            width. Paired with the width: '100%' Divider above at the won-door branch
+                                            (its Stack is alignItems="center", so its children shrink to content width
+                                            instead). Changing either Stack's alignItems means revisiting the other
+                                            Divider's sx too. */}
                                         <Divider />
                                         <AdventLearnMoreButton dto={dto} isIcelandic={isIcelandic} />
                                     </Stack>
