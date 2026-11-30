@@ -12,6 +12,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import CheckIcon from '@mui/icons-material/Check';
 import ShareIcon from '@mui/icons-material/Share';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import Layout from '../components/Layout';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -47,7 +48,9 @@ const DOOR_COUNT = 24;
 type AnswerState = 'idle' | 'submitting';
 
 /** The door dialog's "learn more" link — identical in the won and unanswered branches,
- *  factored out once rather than duplicated (#1962). */
+ *  factored out once rather than duplicated (#1962). Deliberately styled as a muted text link
+ *  (`variant="text"`, `color="text.secondary"`), not `outlined`/primary like the quiz's own
+ *  answer-choice buttons — #1966: a quiz-taker previously could mistake it for a 5th choice. */
 function AdventLearnMoreButton({ dto, isIcelandic }: { dto: AdventQuestionDto; isIcelandic: boolean }) {
     return (
         <Button
@@ -55,10 +58,12 @@ function AdventLearnMoreButton({ dto, isIcelandic }: { dto: AdventQuestionDto; i
             href={dto.linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            variant="outlined"
+            variant="text"
+            color="inherit"
+            startIcon={<InfoOutlinedIcon />}
             endIcon={<OpenInNewIcon />}
             fullWidth
-            sx={{ minHeight: 44, textTransform: 'none' }}
+            sx={{ minHeight: 44, textTransform: 'none', color: 'text.secondary' }}
         >
             {isIcelandic ? dto.linkLabelIs : dto.linkLabelEn}
         </Button>
@@ -359,6 +364,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                         <Typography variant="body2" color="text.secondary" textAlign="center">
                                             {t('advent.correctBody')}
                                         </Typography>
+                                        <Divider sx={{ width: '100%' }} />
                                         <AdventLearnMoreButton dto={dto} isIcelandic={isIcelandic} />
                                         <Button
                                             onClick={() => handleShare(day)}
@@ -426,6 +432,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                             <Typography color="error">{t('advent.wrongAnswer')}</Typography>
                                         )}
 
+                                        <Divider />
                                         <AdventLearnMoreButton dto={dto} isIcelandic={isIcelandic} />
                                     </Stack>
                                     );
