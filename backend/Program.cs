@@ -2755,13 +2755,13 @@ app.MapPost("/api/v1/advent/answer", async (SubmitAdventAnswerRequest req, IMedi
     try { _ = new System.Net.Mail.MailAddress(req.Email); }
     catch { return Results.BadRequest("Email format is invalid."); }
 
-    var outcome = await mediator.Send(new SubmitAdventAnswerCommand(req.Day, req.SelectedIndex, req.Email));
-    return outcome switch
+    var result = await mediator.Send(new SubmitAdventAnswerCommand(req.Day, req.SelectedIndex, req.Email));
+    return result.Outcome switch
     {
         SubmitAdventAnswerOutcome.DayLocked => Results.BadRequest("Day is outside 1-24 or not yet unlocked."),
         SubmitAdventAnswerOutcome.Incorrect => Results.Ok(new { isCorrect = false }),
-        SubmitAdventAnswerOutcome.Correct => Results.Ok(new { isCorrect = true }),
-        _ => throw new InvalidOperationException($"Unhandled {nameof(SubmitAdventAnswerOutcome)}: {outcome}"),
+        SubmitAdventAnswerOutcome.Correct => Results.Ok(new { isCorrect = true, correctIndex = result.CorrectIndex }),
+        _ => throw new InvalidOperationException($"Unhandled {nameof(SubmitAdventAnswerOutcome)}: {result.Outcome}"),
     };
 })
 .WithName("SubmitAdventAnswer")

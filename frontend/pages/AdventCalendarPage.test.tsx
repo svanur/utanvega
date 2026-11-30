@@ -147,7 +147,7 @@ describe('AdventCalendarPage door grid + quiz (#1876)', () => {
     it('a correct pick marks the day won, persists to localStorage, and survives reload', async () => {
         const fetchSpy = vi.fn()
             .mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }) // GET /advent/1
-            .mockResolvedValueOnce({ ok: true, json: async () => ({ isCorrect: true }) }); // POST /advent/answer
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ isCorrect: true, correctIndex: 0 }) }); // POST /advent/answer
         vi.stubGlobal('fetch', fetchSpy);
 
         renderPage();
@@ -161,7 +161,7 @@ describe('AdventCalendarPage door grid + quiz (#1876)', () => {
         expect(screen.getByRole('link', { name: 'Learn more' })).not.toBeNull();
 
         const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
-        expect(stored.won['1']).toBe(true);
+        expect(stored.won['1']).toBe(0); // #1960: stores the correct index, not a bare `true`
         expect(stored.email).toBe('runner@example.com');
 
         // Simulate a page reload: unmount and render a fresh instance — state is gone, only
@@ -242,5 +242,127 @@ describe('AdventCalendarPage door grid + quiz (#1876)', () => {
 
         await screen.findByText('Question 1');
         expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('AdventCalendarPage door dialog polish (#1960)', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        mockEnabledFlags.current = new Set();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    it('titles the dialog with the date, not "Day N"', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(3) }));
+
+        renderPage();
+        await openDoor(3);
+
+        expect(screen.getByText('December 3')).not.toBeNull();
+        expect(screen.queryByText('Day 3')).toBeNull();
+    });
+
+    it('renders the email field above the question text when no email is stored yet', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }));
+
+        renderPage();
+        await openDoor(1);
+
+        const dialog = screen.getByRole('dialog');
+        const emailLabelPos = dialog.textContent!.indexOf(en.advent.emailLabel);
+        const questionPos = dialog.textContent!.indexOf('Question 1');
+        expect(emailLabelPos).toBeGreaterThanOrEqual(0);
+        expect(questionPos).toBeGreaterThan(emailLabelPos);
+    });
+
+    it('shows a "learn more" link on the unanswered door, below the answer choices', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }));
+
+        renderPage();
+        await openDoor(1);
+
+        const dialog = screen.getByRole('dialog');
+        expect(screen.getByRole('link', { name: 'Learn more' })).not.toBeNull();
+        const lastChoicePos = dialog.textContent!.lastIndexOf('D');
+        const linkPos = dialog.textContent!.indexOf('Learn more');
+        expect(linkPos).toBeGreaterThan(lastChoicePos);
+    });
+
+    it('shows a red wrong-answer message in addition to the existing per-button styling', async () => {
+        const fetchSpy = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }) // GET /advent/1
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ isCorrect: false }) }); // POST /advent/answer
+        vi.stubGlobal('fetch', fetchSpy);
+
+        renderPage();
+        await openDoor(1);
+
+        fireEvent.change(screen.getByLabelText(en.advent.emailLabel), { target: { value: 'runner@example.com' } });
+        const choices = screen.getAllByRole('button', { name: /^[ABCD]$/ });
+        fireEvent.click(choices[0]);
+
+        await screen.findByText(en.advent.wrongAnswer);
+        expect((choices[0] as HTMLButtonElement).disabled).toBe(true); // existing styling untouched
+    });
+
+    it('a fresh win shows the question text and the correct answer above "Hárrétt!"', async () => {
+        const question = {
+            day: 1,
+            textIs: 'Spurning 1',
+            textEn: 'What is the capital of Iceland?',
+            choicesIs: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+            choicesEn: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+            linkUrl: 'https://example.com/learn-more',
+            linkLabelIs: 'Sjá meira',
+            linkLabelEn: 'Learn more',
+        };
+        const fetchSpy = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => question }) // GET /advent/1
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ isCorrect: true, correctIndex: 2 }) }); // POST /advent/answer
+        vi.stubGlobal('fetch', fetchSpy);
+
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: doorAriaName('doorAriaOpen', 1) }));
+        await screen.findByText('What is the capital of Iceland?');
+
+        fireEvent.change(screen.getByLabelText(en.advent.emailLabel), { target: { value: 'runner@example.com' } });
+        const choices = screen.getAllByRole('button', { name: /^(Alpha|Beta|Gamma|Delta)$/ });
+        fireEvent.click(choices[0]);
+
+        await screen.findByText(en.advent.correctTitle);
+        const dialog = screen.getByRole('dialog');
+        const questionPos = dialog.textContent!.indexOf('What is the capital of Iceland?');
+        const answerPos = dialog.textContent!.indexOf('Gamma'); // choicesEn[2]
+        const titlePos = dialog.textContent!.indexOf(en.advent.correctTitle);
+        expect(questionPos).toBeGreaterThanOrEqual(0);
+        expect(answerPos).toBeGreaterThan(questionPos);
+        expect(titlePos).toBeGreaterThan(answerPos);
+    });
+
+    // #1960 AC: a day won before this shipped (bare `true` in localStorage, no stored index)
+    // reopens showing "Hárrétt!" but omits the correct-answer line — no crash, no `undefined`.
+    it('a pre-#1960 win (old localStorage shape) shows "Hárrétt!" but omits the correct-answer line', async () => {
+        localStorage.setItem(
+            'utanvega_advent_calendar_2026',
+            JSON.stringify({ email: 'runner@example.com', won: { 1: true } }),
+        );
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }));
+
+        expect(() => renderPage()).not.toThrow();
+        fireEvent.click(screen.getByRole('button', { name: doorAriaName('doorAriaWon', 1) }));
+
+        await screen.findByText(en.advent.correctTitle);
+        expect(screen.getByText('Question 1')).not.toBeNull();
+        // None of the four choice texts are used anywhere else in the won branch's copy — their
+        // absence here is exactly "the reveal line was omitted", not a false negative.
+        for (const choice of ['A', 'B', 'C', 'D']) {
+            expect(screen.queryByText(choice)).toBeNull();
+        }
     });
 });

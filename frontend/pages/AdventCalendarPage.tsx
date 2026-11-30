@@ -51,7 +51,7 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
     usePageTitle(t('advent.pageTitle'));
     const isIcelandic = i18n.language.startsWith('is');
 
-    const { email, setEmail, clearEmail, markWon, hasWon } = useAdventCalendar();
+    const { email, setEmail, clearEmail, markWon, hasWon, getCorrectIndex } = useAdventCalendar();
     // Staging-only override (#1945): default false here, not the hook's own default of true —
     // an absent/uncached flag must never be mistaken for "unlock everything".
     const { isEnabled } = useFeatureFlags();
@@ -122,9 +122,11 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                 body: JSON.stringify({ day, selectedIndex: index, email: resolvedEmail }),
             });
             if (!res.ok) return; // day locked or email rejected server-side — leave the UI as-is
-            const result: { isCorrect: boolean } = await res.json();
+            const result: { isCorrect: boolean; correctIndex?: number } = await res.json();
             if (result.isCorrect) {
-                markWon(day);
+                // correctIndex is always present alongside isCorrect: true (Program.cs's Correct
+                // branch), so the `?? index` fallback only guards a malformed/unexpected response.
+                markWon(day, result.correctIndex ?? index);
             } else {
                 setWrongChoices(prev => {
                     const next = new Set(prev[day] ?? []);
@@ -315,8 +317,23 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                     </Stack>
                                 )}
 
-                                {!isLoading && dto && won && (
+                                {!isLoading && dto && won && (() => {
+                                    const correctIndex = getCorrectIndex(day);
+                                    // undefined for a day won before #1960 shipped (old localStorage
+                                    // shape) — omit the reveal line rather than render "undefined".
+                                    const correctAnswer = correctIndex === undefined
+                                        ? null
+                                        : (isIcelandic ? dto.choicesIs : dto.choicesEn)[correctIndex];
+                                    return (
                                     <Stack spacing={2} alignItems="center" sx={{ py: 1 }}>
+                                        <Typography variant="body1" textAlign="center">
+                                            {isIcelandic ? dto.textIs : dto.textEn}
+                                        </Typography>
+                                        {correctAnswer !== null && (
+                                            <Typography variant="body1" fontWeight="bold" textAlign="center">
+                                                {correctAnswer}
+                                            </Typography>
+                                        )}
                                         <Typography variant="h6" color="success.main" fontWeight="bold">
                                             {t('advent.correctTitle')}
                                         </Typography>
@@ -346,14 +363,13 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                             {t('advent.shareButton')}
                                         </Button>
                                     </Stack>
-                                )}
+                                    );
+                                })()}
 
-                                {!isLoading && dto && !won && (
+                                {!isLoading && dto && !won && (() => {
+                                    const anyWrongPick = (wrongChoices[day]?.size ?? 0) > 0;
+                                    return (
                                     <Stack spacing={2}>
-                                        <Typography variant="body1">
-                                            {isIcelandic ? dto.textIs : dto.textEn}
-                                        </Typography>
-
                                         {!email && (
                                             <TextField
                                                 type="email"
@@ -366,6 +382,10 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                                 inputProps={{ maxLength: 320 }}
                                             />
                                         )}
+
+                                        <Typography variant="body1">
+                                            {isIcelandic ? dto.textIs : dto.textEn}
+                                        </Typography>
 
                                         <Stack spacing={1}>
                                             {(isIcelandic ? dto.choicesIs : dto.choicesEn).map((choice, index) => {
@@ -393,8 +413,26 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
                                                 );
                                             })}
                                         </Stack>
+
+                                        {anyWrongPick && (
+                                            <Typography color="error">{t('advent.wrongAnswer')}</Typography>
+                                        )}
+
+                                        <Button
+                                            component="a"
+                                            href={dto.linkUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            variant="outlined"
+                                            endIcon={<OpenInNewIcon />}
+                                            fullWidth
+                                            sx={{ minHeight: 44, textTransform: 'none' }}
+                                        >
+                                            {isIcelandic ? dto.linkLabelIs : dto.linkLabelEn}
+                                        </Button>
                                     </Stack>
-                                )}
+                                    );
+                                })()}
                             </DialogContent>
                         </>
                     );
