@@ -347,6 +347,57 @@ describe('AdventCalendarPage door dialog polish (#1960)', () => {
 
     // #1960 AC: a day won before this shipped (bare `true` in localStorage, no stored index)
     // reopens showing "Hárrétt!" but omits the correct-answer line — no crash, no `undefined`.
+    // #1966: the "learn more" link previously rendered with the same `variant="outlined"` +
+    // primary color as the quiz's own answer-choice buttons, with no divider between them —
+    // a quiz-taker could mistake the link for a 5th choice. Both dialog states (unanswered and
+    // won) must now show a divider above the link, and the link's variant/color must differ
+    // from the answer-choice buttons' outlined-primary styling.
+    it('separates the "learn more" link from the answer choices with a divider and distinct styling (unanswered)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }));
+
+        renderPage();
+        await openDoor(1);
+
+        const dialog = screen.getByRole('dialog');
+        expect(dialog.querySelectorAll('hr').length).toBeGreaterThan(0);
+
+        const learnMoreLink = screen.getByRole('link', { name: 'Learn more' });
+        expect(learnMoreLink.className).toContain('MuiButton-text');
+        expect(learnMoreLink.className).not.toContain('MuiButton-outlined');
+
+        const choices = screen.getAllByRole('button', { name: /^[ABCD]$/ });
+        for (const choice of choices) {
+            expect(choice.className).toContain('MuiButton-outlined');
+            expect(choice.className).toContain('MuiButton-colorPrimary');
+        }
+        expect(learnMoreLink.className).not.toContain('MuiButton-colorPrimary');
+    });
+
+    it('separates the "learn more" link from the "Hárrétt!" panel with a divider and distinct styling (won)', async () => {
+        const fetchSpy = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => mockQuestion(1) }) // GET /advent/1
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ isCorrect: true, correctIndex: 0 }) }); // POST /advent/answer
+        vi.stubGlobal('fetch', fetchSpy);
+
+        renderPage();
+        await openDoor(1);
+
+        fireEvent.change(screen.getByLabelText(en.advent.emailLabel), { target: { value: 'runner@example.com' } });
+        const choices = screen.getAllByRole('button', { name: /^[ABCD]$/ });
+        fireEvent.click(choices[0]);
+
+        await screen.findByText(en.advent.correctTitle);
+        const dialog = screen.getByRole('dialog');
+        expect(dialog.querySelectorAll('hr').length).toBeGreaterThan(0);
+
+        const learnMoreLink = screen.getByRole('link', { name: 'Learn more' });
+        expect(learnMoreLink.className).toContain('MuiButton-text');
+        expect(learnMoreLink.className).not.toContain('MuiButton-outlined');
+
+        const shareButton = screen.getByRole('button', { name: en.advent.shareButton });
+        expect(shareButton.className).toContain('MuiButton-contained');
+    });
+
     it('a pre-#1960 win (old localStorage shape) shows "Hárrétt!" but omits the correct-answer line', async () => {
         localStorage.setItem(
             'utanvega_advent_calendar_2026',
