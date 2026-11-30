@@ -397,8 +397,26 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
         // #1948: `sort` is either one of the 6 legacy SortOption tokens (list-view dropdown) or a
         // raw table SortField name (table-view column) — route each to its own state so the other
         // view's sort stays at its default until the user actually switches views.
-        if (sort && isLegacySortOption(sort)) {
+        // 'name'/'distance' are ambiguous: they're both legacy tokens (always asc, no `dir`) and
+        // raw table fields — only `dir=desc` on them means a raw-field bookmark, so check that first.
+        if (sort && isTableSortField(sort) && dir === 'desc') {
+            setTableSortField(sort);
+            setTableSortDir('desc');
+            locationSortApplied.current = true;
+            tableSortSetFromUrl.current = true;
+        } else if (sort && isLegacySortOption(sort)) {
             updates.sortBy = sort;
+            // If table view is already active (e.g. restored from localStorage), the list<->table
+            // switch-effect below won't fire to mirror this into the table sort state — do it here.
+            if (viewMode === 'table') {
+                const mapped = sortOptionToTableSort(sort);
+                if (mapped) {
+                    setTableSortField(mapped.field);
+                    setTableSortDir(mapped.dir);
+                    locationSortApplied.current = true;
+                    tableSortSetFromUrl.current = true;
+                }
+            }
         } else if (sort && isTableSortField(sort)) {
             setTableSortField(sort);
             setTableSortDir(dir === 'desc' ? 'desc' : 'asc');
