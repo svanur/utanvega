@@ -6081,6 +6081,44 @@ public class EventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_Event_WithDuplicateTagId_CreatesOneEventTagPerDistinctTag()
+    {
+        Guid tagA, tagB;
+        using (var ctx = _factory.CreateContext())
+        {
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagA, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Tag C", Color: null), CancellationToken.None);
+            (tagB, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Tag D", Color: null), CancellationToken.None);
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var handler = new CreateEventCommandHandler(ctx2, _cacheInvalidator);
+        var (id, _) = await handler.Handle(new CreateEventCommand(
+            Name: "Duplicate Tagged Event",
+            Slug: "duplicate-tagged-event-create",
+            Description: null,
+            Type: "Race",
+            ActivityType: "TrailRunning",
+            Status: "Active",
+            OrganizerName: null,
+            OrganizerWebsite: null,
+            OrganizerId: null,
+            AlertMessage: null,
+            AlertSeverity: null,
+            LocationId: null,
+            ScheduleRule: null,
+            SocialLinks: null,
+            TagIds: new List<Guid> { tagA, tagB, tagA }
+        ), CancellationToken.None);
+
+        using var verifyCtx = _factory.CreateContext();
+        var eventTags = verifyCtx.EventTags.Where(et => et.EventId == id).ToList();
+        Assert.Equal(2, eventTags.Count);
+        Assert.Contains(eventTags, et => et.TagId == tagA);
+        Assert.Contains(eventTags, et => et.TagId == tagB);
+    }
+
+    [Fact]
     public async Task Update_Event_WithTagIds_OnEventWithNoTags_CreatesExactlyRequestedEventTags()
     {
         var ev = CreateTestEvent("Untagged Event");
