@@ -1,5 +1,5 @@
 import { useQuery, useQueries } from '@tanstack/react-query';
-import { API_URL } from './useTrails';
+import { API_URL, TagInfo } from './useTrails';
 
 export interface ScheduleRule {
     type: 'Yearly' | 'Seasonal' | 'Fixed' | 'Approximate';
@@ -94,6 +94,9 @@ export interface EventSummary {
     endDisplayDate: string | null;
     editionStatus: string | null;
     editionEffectiveCancelled: boolean;
+    // #1951: event tags (#1949's EventTag entity), mirrors Trail's own `tags` field — used by
+    // RacesPage's tag filter.
+    tags?: TagInfo[];
 }
 
 export interface RaceDto {

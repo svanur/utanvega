@@ -147,6 +147,7 @@ const DEFAULT_FILTERS: EventFilters = {
     favoritesOnly: false,
     distanceBuckets: [],
     confirmedDateOnly: false,
+    selectedTags: [],
 };
 
 const ACTIVITY_ICONS: Record<string, React.ReactNode> = {
@@ -314,6 +315,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         const certs = searchParams.get('certs');
         const champs = searchParams.get('champs');
         const distance = searchParams.get('distance');
+        const tags = searchParams.get('tags');
         const q = searchParams.get('q');
         const all = searchParams.get('all');
         const VALID_BUCKETS: RaceDistanceBucket[] = ['<10', '10-21', '21-42', '42-100', '100+'];
@@ -339,6 +341,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             mountainRaceOnly: searchParams.get('mountain') === 'true',
             favoritesOnly: searchParams.get('favorites') === 'true',
             confirmedDateOnly: searchParams.get('confirmed') === 'true',
+            selectedTags: tags ? tags.split(',') : [],
         };
 
         setSearch(q ?? '');
@@ -380,6 +383,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('mountain', filters.mountainRaceOnly ? 'true' : null);
         set('favorites', filters.favoritesOnly ? 'true' : null);
         set('confirmed', filters.confirmedDateOnly ? 'true' : null);
+        set('tags', filters.selectedTags.length ? filters.selectedTags.join(',') : null);
 
         // #1026: the hydration effect above now reacts to every `searchParams` change (not just
         // mount), so skip the actual navigation when nothing would change — otherwise writing an
@@ -407,7 +411,8 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         (filters.mountainRaceOnly ? 1 : 0) +
         (filters.favoritesOnly ? 1 : 0) +
         (filters.confirmedDateOnly ? 1 : 0) +
-        filters.distanceBuckets.length,
+        filters.distanceBuckets.length +
+        filters.selectedTags.length,
     [filters]);
 
     // #1510: shared by the activeFilterLines memo below and the matching Chip-rendering section
@@ -422,6 +427,16 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         { key: '42-100', label: t('filters.marathonTo100', 'Marathon–100 km') },
         { key: '100+', label: '100 km+' },
     ], [t]);
+
+    // #1951: client-derived from the already-loaded events' own `tags` field — mirrors
+    // TrailList.tsx's availableTags memo, no separate tags endpoint.
+    const availableTags = useMemo(() => {
+        const tagMap = new Map<string, { name: string; nameEn: string | null; slug: string; color: string | null }>();
+        events.forEach(e => e.tags?.forEach(tag => {
+            if (!tagMap.has(tag.slug)) tagMap.set(tag.slug, tag);
+        }));
+        return Array.from(tagMap.values()).sort((a, b) => (loc(a.name, a.nameEn) ?? a.name).localeCompare(loc(b.name, b.nameEn) ?? b.name));
+    }, [events, loc]);
 
     // #1495/#1510: one Key: Value line per currently active filter for the "Copy list" clipboard
     // text's "Filters:" section, same sections/order as activeFilterCount above. Race-distance
@@ -492,8 +507,16 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             });
         }
 
+        if (filters.selectedTags.length > 0) {
+            const names = filters.selectedTags.map(slug => {
+                const tag = availableTags.find(candidate => candidate.slug === slug);
+                return tag ? (loc(tag.name, tag.nameEn) ?? tag.name) : slug;
+            });
+            lines.push({ label: t('filters.tags'), value: names.join(', ') });
+        }
+
         return lines;
-    }, [filters, t, distanceBucketOptions]);
+    }, [filters, t, distanceBucketOptions, availableTags, loc]);
 
     const filterOptions = useMemo(() => {
         const visible = events.filter(e => e.status !== 'Hidden' && e.status !== 'Unlisted');
@@ -1017,6 +1040,38 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                         </Box>
                                     </Box>
                                 )}
+                            </Box>
+                        )}
+
+                        {/* #1951: Tags — client-derived from loaded events, mirrors TrailList.tsx's tag Chip section */}
+                        {availableTags.length > 0 && (
+                            <Box sx={{ mb: 1.5 }}>
+                                <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.75, display: 'block' }}>{t('filters.tags')}</Typography>
+                                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                                    {availableTags.map(tag => {
+                                        const selected = filters.selectedTags.includes(tag.slug);
+                                        return (
+                                            <Chip
+                                                key={tag.slug}
+                                                label={loc(tag.name, tag.nameEn) ?? tag.name}
+                                                size="small"
+                                                onClick={() => setFilters(f => ({
+                                                    ...f,
+                                                    selectedTags: selected
+                                                        ? f.selectedTags.filter(s => s !== tag.slug)
+                                                        : [...f.selectedTags, tag.slug],
+                                                }))}
+                                                sx={{
+                                                    ...FILTER_CHIP_SX,
+                                                    backgroundColor: selected ? (tag.color || 'primary.main') : undefined,
+                                                    color: selected ? '#fff' : undefined,
+                                                    borderColor: tag.color || undefined,
+                                                }}
+                                                variant={selected ? 'filled' : 'outlined'}
+                                            />
+                                        );
+                                    })}
+                                </Box>
                             </Box>
                         )}
 

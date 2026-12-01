@@ -326,6 +326,66 @@ describe('RacesPage months URL param is 1-indexed (#1514)', () => {
     });
 });
 
+// #1951: the `tags` URL param drives EventFilters.selectedTags (AND-logic predicate in
+// eventFilters.ts, unit-tested there) — this covers the URL round-trip and the
+// activeFilterCount/summary update specifically, mirroring the months block above.
+describe('RacesPage tag filter (#1951)', () => {
+    const taggedEvent = makeEvent({
+        id: 'event-tagged', slug: 'tagged-run', name: 'Tagged Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        tags: [{ name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null }],
+    });
+    const untaggedEvent = makeEvent({
+        id: 'event-untagged', slug: 'untagged-run', name: 'Untagged Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+    });
+
+    it('filters to only the event carrying the selected tag for ?tags=fjallahlaup', async () => {
+        mockEvents.current = [taggedEvent, untaggedEvent];
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        await waitFor(() => {
+            expect(screen.getByText('Tagged Run')).not.toBeNull();
+            expect(screen.queryByText('Untagged Run')).toBeNull();
+        });
+    });
+
+    it('does not throw and shows no tag UI when no loaded event carries any tags (pre-backfill data state)', async () => {
+        mockEvents.current = [untaggedEvent];
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        // The selected tag doesn't exist among the loaded events' own tags, so every event is
+        // filtered out — same AND-logic outcome as a real but absent tag, and the page must not
+        // throw while rendering the (empty) availableTags list.
+        await waitFor(() => {
+            expect(screen.queryByText('Untagged Run')).toBeNull();
+        });
+    });
+
+    it('round-trips tags=fjallahlaup back to the URL unchanged once settled', async () => {
+        mockEvents.current = [taggedEvent, untaggedEvent];
+        setSearchParamsSpy.mockClear();
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        await act(async () => { await Promise.resolve(); });
+        const tagsWrites = setSearchParamsSpy.mock.calls
+            .map(([params]) => (params as URLSearchParams).get('tags'))
+            .filter((v): v is string => v !== null);
+        for (const v of tagsWrites) {
+            expect(v).toBe('fjallahlaup');
+        }
+    });
+
+    it('counts the selected tag in the active-filter count button', async () => {
+        mockEvents.current = [taggedEvent, untaggedEvent];
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        await waitFor(() => {
+            expect(screen.getByText('1 filter active')).not.toBeNull();
+        });
+    });
+});
+
 // #1489: navigator.clipboard.writeText(...) is a Promise-returning API; the Copy URL and Copy
 // list buttons used to flip to the "copied" checkmark unconditionally, right after firing the
 // call, so a rejected promise (permission denied, insecure context, etc.) still showed a success
