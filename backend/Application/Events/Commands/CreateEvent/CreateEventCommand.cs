@@ -28,7 +28,8 @@ public record CreateEventCommand(
     string? NameEn = null,
     string? DescriptionEn = null,
     string? OrganizerNameEn = null,
-    string? AlertMessageEn = null
+    string? AlertMessageEn = null,
+    List<Guid>? TagIds = null
 ) : IRequest<(Guid Id, string Slug)>;
 
 public class CreateEventCommandHandler : IRequestHandler<CreateEventCommand, (Guid Id, string Slug)>
@@ -86,6 +87,14 @@ public class CreateEventCommandHandler : IRequestHandler<CreateEventCommand, (Gu
         };
 
         _context.Events.Add(ev);
+
+        if (request.TagIds != null)
+        {
+            foreach (var tagId in request.TagIds)
+            {
+                _context.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            }
+        }
 
         try
         {

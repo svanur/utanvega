@@ -386,4 +386,80 @@ public class TagHandlerTests : IDisposable
         var tag = result.Single(t => t.Id == tagId);
         Assert.Equal(2, tag.TrailCount);
     }
+
+    [Fact]
+    public async Task GetTags_IncludesCorrectEventCount()
+    {
+        // #1949: EventCount mirrors TrailCount, now counting EventTags alongside TrailTags
+        // on the same shared Tag.
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new CreateTagCommandHandler(ctx);
+            (tagId, _) = await handler.Handle(new CreateTagCommand(
+                Name: "Event Counted Tag", Color: null
+            ), CancellationToken.None);
+
+            var trail = new Trail { Name = "Trail For Event Tag", Slug = "trail-for-event-tag" };
+            ctx.Trails.Add(trail);
+            await ctx.SaveChangesAsync();
+            // One trail attached too — proves TrailCount and EventCount are counted independently,
+            // not accidentally conflated into a single number.
+            ctx.TrailTags.Add(new TrailTag { TrailId = trail.Id, TagId = tagId });
+
+            var eventA = new Event { Name = "Event A", Slug = "event-a" };
+            var eventB = new Event { Name = "Event B", Slug = "event-b" };
+            var eventC = new Event { Name = "Event C", Slug = "event-c" };
+            ctx.Events.AddRange(eventA, eventB, eventC);
+            await ctx.SaveChangesAsync();
+
+            ctx.EventTags.Add(new EventTag { EventId = eventA.Id, TagId = tagId });
+            ctx.EventTags.Add(new EventTag { EventId = eventB.Id, TagId = tagId });
+            ctx.EventTags.Add(new EventTag { EventId = eventC.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var handler2 = new GetTagsQueryHandler(ctx2);
+        var result = await handler2.Handle(new GetTagsQuery(), CancellationToken.None);
+
+        var tag = result.Single(t => t.Id == tagId);
+        Assert.Equal(1, tag.TrailCount);
+        Assert.Equal(3, tag.EventCount);
+    }
+
+    [Fact]
+    public async Task Delete_Tag_RemovesDependentEventTags()
+    {
+        // Mirrors Delete_Tag_RemovesDependentTrailTags above — deleting a Tag attached to an
+        // event must cascade the same way it already does for a trail, with no event-specific
+        // special case.
+        Guid tagId;
+        Guid eventId;
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new CreateTagCommandHandler(ctx);
+            (tagId, _) = await handler.Handle(new CreateTagCommand(
+                Name: "Linked Event Tag", Color: null
+            ), CancellationToken.None);
+
+            var ev = new Event { Name = "Tagged Event", Slug = "tagged-event" };
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+            eventId = ev.Id;
+
+            ctx.EventTags.Add(new EventTag { EventId = eventId, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new DeleteTagCommandHandler(ctx);
+            await handler.Handle(new DeleteTagCommand(tagId), CancellationToken.None);
+        }
+
+        using var verifyCtx = _factory.CreateContext();
+        Assert.Empty(verifyCtx.EventTags.Where(et => et.TagId == tagId));
+        Assert.NotNull(await verifyCtx.Events.FindAsync(eventId));
+    }
 }

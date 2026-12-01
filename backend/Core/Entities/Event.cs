@@ -69,6 +69,7 @@ public class Event
 
     // Navigation
     public ICollection<EventEdition> Editions { get; set; } = new List<EventEdition>();
+    public ICollection<EventTag> EventTags { get; set; } = new List<EventTag>();
 
     // Cancelling an event cascades to its editions, but not indiscriminately: editions that are
     // already Completed or already Cancelled are left alone (nothing to override), and editions
