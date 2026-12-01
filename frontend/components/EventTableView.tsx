@@ -32,6 +32,9 @@ import { useFeatureFlags } from '../hooks/useFeatureFlags';
 
 
 
+// #1953: sortField/sortDir are now owned by RacesPage (shared with the URL `sort`/`dir` params and
+// the list-view dropdown via utils/eventSort.ts) — EventTableView is a fully controlled component,
+// mirroring TrailTableView's own #1948 shape.
 interface EventTableViewProps {
     events: EventSummary[];
     userLocation: { lat: number; lng: number } | null;
@@ -46,19 +49,20 @@ interface EventTableViewProps {
     // #1427: same narrowing as weekRange above, for RacesPage's month-pill filter — empty array
     // (no month filter active) is a no-op, same shape as filterRowsByMonths itself.
     months: number[];
+    sortField: SortField;
+    sortDir: SortDir;
+    onSortChange: (field: SortField) => void;
 }
 
-type SortField = 'name' | 'daysUntil' | 'nextEditionDate' | 'locationName' | 'activityType' | 'type' | 'distance';
-type SortDir = 'asc' | 'desc';
+export type SortField = 'name' | 'daysUntil' | 'nextEditionDate' | 'locationName' | 'activityType' | 'type' | 'distance';
+export type SortDir = 'asc' | 'desc';
 
-const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, onToggleFavorite, isFavoriteEvent, weekRange, months }) => {
+const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, onToggleFavorite, isFavoriteEvent, weekRange, months, sortField, sortDir, onSortChange }) => {
     const { t } = useTranslation();
     const loc = useLocalize();
     const navigate = useNavigate();
     const theme = useTheme();
     const { getHolidays } = useIcelandicHolidays();
-    const [sortField, setSortField] = useState<SortField>('daysUntil');
-    const [sortDir, setSortDir] = useState<SortDir>('asc');
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
     const [detailCache, setDetailCache] = useState<Record<string, EventDetail>>({});
     const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
@@ -90,15 +94,6 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                 setLoadingIds(prev => { const next = new Set(prev); next.delete(id); return next; });
             });
     }, []);
-
-    const handleSort = (field: SortField) => {
-        if (sortField === field) {
-            setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
-        } else {
-            setSortField(field);
-            setSortDir('asc');
-        }
-    };
 
     const getDistanceKm = useCallback((e: EventSummary): number | null =>
         userLocation && e.gpxPointLat != null && e.gpxPointLng != null
@@ -190,7 +185,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                 <TableSortLabel
                                     active={sortField === col.field}
                                     direction={sortField === col.field ? sortDir : 'asc'}
-                                    onClick={() => handleSort(col.field)}
+                                    onClick={() => onSortChange(col.field)}
                                 >
                                     {col.label}
                                 </TableSortLabel>
@@ -198,12 +193,12 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                         ))}
                         <TableCell>{t('races.table.distances', 'Distances')}</TableCell>
                         <TableCell>
-                            <TableSortLabel active={sortField === 'locationName'} direction={sortField === 'locationName' ? sortDir : 'asc'} onClick={() => handleSort('locationName')}>
+                            <TableSortLabel active={sortField === 'locationName'} direction={sortField === 'locationName' ? sortDir : 'asc'} onClick={() => onSortChange('locationName')}>
                                 {t('trail.location', 'Location')}
                             </TableSortLabel>
                         </TableCell>
                         <TableCell>
-                            <TableSortLabel active={sortField === 'distance'} direction={sortField === 'distance' ? sortDir : 'asc'} onClick={() => handleSort('distance')}>
+                            <TableSortLabel active={sortField === 'distance'} direction={sortField === 'distance' ? sortDir : 'asc'} onClick={() => onSortChange('distance')}>
                                 {t('trail.nearMe', 'Near me')}
                             </TableSortLabel>
                         </TableCell>
