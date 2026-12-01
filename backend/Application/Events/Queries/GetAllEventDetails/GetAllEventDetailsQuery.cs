@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Utanvega.Backend.Application.Events.Queries.GetEvent;
 using Utanvega.Backend.Application.PhotoGalleries;
+using Utanvega.Backend.Application.Trails.Queries.GetTrails;
 using Utanvega.Backend.Infrastructure.Persistence;
 
 namespace Utanvega.Backend.Application.Events.Queries.GetAllEventDetails;
@@ -35,6 +36,8 @@ public class GetAllEventDetailsQueryHandler : IRequestHandler<GetAllEventDetails
             .Include(e => e.Editions)
                 .ThenInclude(ed => ed.PhotoGalleries)
                     .ThenInclude(g => g.Photographer)
+            .Include(e => e.EventTags)
+                .ThenInclude(et => et.Tag)
             .OrderBy(e => e.Name)
             .ToListAsync(cancellationToken);
 
@@ -185,7 +188,10 @@ public class GetAllEventDetailsQueryHandler : IRequestHandler<GetAllEventDetails
             ev.CreatedAt,
             ev.UpdatedAt,
             TranslationHashes: DeserHashes(ev.TranslationHashes),
-            OrganizerSlug: ev.Organizer != null ? ev.Organizer.Slug : null
+            OrganizerSlug: ev.Organizer != null ? ev.Organizer.Slug : null,
+            Tags: ev.EventTags
+                .Select(et => new TagInfoDto(et.Tag.Name, et.Tag.NameEn, et.Tag.Slug, et.Tag.Color))
+                .ToList()
         )).ToList();
     }
 }
