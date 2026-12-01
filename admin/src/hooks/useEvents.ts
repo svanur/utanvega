@@ -117,6 +117,17 @@ export interface SeriesRaceDto {
     registrationUrl: string | null;
 }
 
+// #1950: tags attached to this event via EventTag — mirrors backend's TagInfoDto
+// (GetEventQuery.cs/GetEventsQuery.cs), which carries no id of its own (unlike TrailTagInfo's
+// tagId in useTrails.ts) — EventFormCard resolves the Guid id it needs to build tagIds on save by
+// matching this slug against useTags()'s own TagDto list.
+export type EventTagInfo = {
+    name: string;
+    nameEn: string | null;
+    slug: string;
+    color: string | null;
+};
+
 export interface EventSummaryDto {
     id: string;
     name: string;
@@ -163,6 +174,9 @@ export interface EventSummaryDto {
     // Same pattern as anyEditionNeedsReview, but for EditionStatus.Unconfirmed — true when at
     // least one edition (not necessarily editionStatus, the relevant/current one) is Unconfirmed.
     anyEditionUnconfirmed: boolean;
+    // #1950: optional/nullable to match backend's `List<TagInfoDto>? Tags = null` — existing
+    // fixtures across the test suite that predate this field compile unchanged.
+    tags?: EventTagInfo[] | null;
 }
 
 export interface EventDetailDto extends EventSummaryDto {
@@ -192,6 +206,9 @@ export interface CreateEventInput {
     socialLinks?: SocialLink[] | null;
     gpxPointLat?: number | null;
     gpxPointLng?: number | null;
+    // #1950: Guid list, mirrors UpdateEventInput's own tagIds below — null/omitted means no
+    // change on the backend (UpdateEventCommand.cs:95), so always send the full current set.
+    tagIds?: string[];
 }
 
 export interface UpdateEventInput {
@@ -217,6 +234,10 @@ export interface UpdateEventInput {
     gpxPointLat?: number | null;
     gpxPointLng?: number | null;
     translationHashes?: Record<string, string>;
+    // #1950: Guid list — null/omitted means no change to existing tags on the backend
+    // (UpdateEventCommand.cs:95), so EventFormCard's handleSave always sends the full current
+    // set rather than omitting it, mirroring TrailFormCard's own tagIds send-on-save pattern.
+    tagIds?: string[];
 }
 
 export interface CreateEditionInput {

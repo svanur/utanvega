@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Autocomplete,
   Box,
   Button,
+  Checkbox,
+  Chip,
   CircularProgress,
   Divider,
   FormControl,
@@ -13,6 +15,7 @@ import {
   InputLabel,
   Menu,
   MenuItem,
+  Paper,
   Select,
   Stack,
   Switch,
@@ -23,8 +26,11 @@ import {
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs from 'dayjs';
 import AddIcon from '@mui/icons-material/Add';
+import CheckBoxIcon from '@mui/icons-material/CheckBox';
+import CheckBoxOutlineBlank from '@mui/icons-material/CheckBoxOutlineBlank';
 import ClearIcon from '@mui/icons-material/Clear';
 import DeleteIcon from '@mui/icons-material/Delete';
+import TagIcon from '@mui/icons-material/LocalOffer';
 import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import MapIcon from '@mui/icons-material/Map';
@@ -32,6 +38,7 @@ import MyLocationIcon from '@mui/icons-material/MyLocation';
 import TranslateIcon from '@mui/icons-material/Translate';
 import { useLocations, type LocationType } from '../../hooks/useLocations';
 import { useOrganizers } from '../../hooks/useOrganizers';
+import { useTags, type TagDto } from '../../hooks/useTags';
 import GpxMapPicker from '../GpxMapPicker';
 import type {
   ActivityType,
@@ -39,6 +46,7 @@ import type {
   DayOfWeek,
   EventDetailDto,
   EventStatus,
+  EventTagInfo,
   EventType,
   ScheduleRule,
   ScheduleType,
@@ -85,6 +93,17 @@ interface ScheduleFormState {
   fixedDate: string;
 }
 
+// #1950: unlike TrailTagInfo (useTrails.ts), the backend's event-side TagInfoDto carries no tag
+// id of its own (GetEventQuery.cs/GetEventsQuery.cs only return Name/NameEn/Slug/Color) — this
+// local shape adds the `id` that handleSave's tagIds needs, resolved in buildForm by matching
+// event.tags against useTags()'s own TagDto list.
+interface SelectedEventTag {
+  id: string;
+  name: string;
+  slug: string;
+  color: string | null;
+}
+
 interface EventFormState {
   name: string;
   slug: string;
@@ -106,6 +125,7 @@ interface EventFormState {
   locationId: string;
   gpxPointLat: string;
   gpxPointLng: string;
+  tags: SelectedEventTag[];
 }
 
 function buildScheduleForm(rule: ScheduleRule | null): ScheduleFormState {
@@ -154,7 +174,19 @@ function buildScheduleRule(s: ScheduleFormState): ScheduleRule | null {
   return null;
 }
 
-function buildForm(event: EventDetailDto): EventFormState {
+// #1950: event.tags (backend's TagInfoDto) has no id of its own — resolve each one against
+// allTags by slug to recover the Guid id handleSave's tagIds needs. A tag not found in allTags
+// (should not happen; every TagInfoDto on an event comes from a real Tag row) is dropped rather
+// than carried forward with no usable id. Shared by buildForm (the full-reset path) and the
+// one-shot backfill effect below (the allTags-still-loading path).
+function resolveSelectedTags(tags: EventTagInfo[] | null | undefined, allTags: TagDto[]): SelectedEventTag[] {
+  return (tags ?? [])
+    .map(t => allTags.find(at => at.slug === t.slug))
+    .filter((t): t is TagDto => t != null)
+    .map(t => ({ id: t.id, name: t.name, slug: t.slug, color: t.color }));
+}
+
+function buildForm(event: EventDetailDto, allTags: TagDto[]): EventFormState {
   return {
     name: event.name,
     slug: event.slug,
@@ -176,6 +208,7 @@ function buildForm(event: EventDetailDto): EventFormState {
     locationId: event.locationId ?? '',
     gpxPointLat: event.gpxPointLat != null ? String(event.gpxPointLat) : '',
     gpxPointLng: event.gpxPointLng != null ? String(event.gpxPointLng) : '',
+    tags: resolveSelectedTags(event.tags, allTags),
   };
 }
 
@@ -224,7 +257,8 @@ function TrailStartPicker({ trails, onPick }: { trails: Trail[]; onPick: (lat: n
 
 function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNotify, onUpdateEvent }: EventFormCardProps) {
   const eventStatusHelperId = useId();
-  const [form, setForm] = useState<EventFormState>(buildForm(event));
+  const { tags: allTags } = useTags();
+  const [form, setForm] = useState<EventFormState>(() => buildForm(event, allTags));
   const [saving, setSaving] = useState(false);
   const [slugUnlocked, setSlugUnlocked] = useState(false);
   const { translate, translating } = useTranslate(msg => onNotify(msg, 'error'));
@@ -240,7 +274,27 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
   const { organizers } = useOrganizers();
   const [showMapPicker, setShowMapPicker] = useState(false);
 
-  useEffect(() => { setForm(buildForm(event)); }, [event]);
+  // allTags deliberately excluded — see the backfill effect right below for why folding it into
+  // this dependency array hangs the component rather than just reading stale data.
+  useEffect(() => { setForm(buildForm(event, allTags)); }, [event]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // #1950: on first mount useTags() is typically still loading, so the reset above resolves
+  // event.tags against an empty allTags and selects nothing — this backfills the match once
+  // allTags actually has something in it. Deliberately NOT folded into the effect above as an
+  // extra `allTags` dependency: useTags()'s `data: tags = []` default means allTags is a brand
+  // new [] reference on every render while still loading, and an effect that unconditionally
+  // calls setState in response to that on every one of those renders never lets the fetch's own
+  // promise settle (each render's commit schedules another before the microtask queue gets a
+  // turn) — an infinite loop that hangs the component rather than erroring, reproduced while
+  // writing this issue's own tests. The ref below instead applies the backfill exactly once, the
+  // first time allTags is non-empty, and never again — so it can't re-fire on a later unrelated
+  // refetch and clobber an in-progress tag edit either.
+  const tagsBackfilledRef = useRef(false);
+  useEffect(() => {
+    if (tagsBackfilledRef.current || allTags.length === 0) return;
+    tagsBackfilledRef.current = true;
+    setForm(prev => ({ ...prev, tags: resolveSelectedTags(event.tags, allTags) }));
+  }, [allTags, event.tags]);
 
   const set = <K extends keyof EventFormState>(k: K, v: EventFormState[K]) =>
     setForm(prev => ({ ...prev, [k]: v }));
@@ -293,6 +347,10 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
         socialLinks: socialLinks.length > 0 ? socialLinks : null,
         gpxPointLat: form.gpxPointLat.trim() ? parseFloat(form.gpxPointLat) : null,
         gpxPointLng: form.gpxPointLng.trim() ? parseFloat(form.gpxPointLng) : null,
+        // #1950: always the full current set, never a partial patch — UpdateEventCommand.cs:95
+        // treats a null/omitted tagIds as "no change", so omitting it here on an intentional
+        // clear-to-empty would silently leave the old tags in place instead.
+        tagIds: form.tags.map(t => t.id),
       };
       await onUpdateEvent(event.id, input);
       onNotify('Event saved', 'success');
@@ -662,6 +720,39 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
           )}
         </Box>
       </Box>
+
+      {/* Tags — full width, same Autocomplete component/behavior as TrailFormCard.tsx's own Tags
+          section (multi-select, disableCloseOnSelect, colour-dot renderOption, coloured Chip
+          renderTags). #1950 */}
+      <Divider sx={{ my: 2 }} />
+      <SectionLabel><TagIcon sx={{ fontSize: 18, mr: 0.5, verticalAlign: 'text-bottom' }} />Tags</SectionLabel>
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <Autocomplete
+          multiple size="small" disableCloseOnSelect
+          options={allTags}
+          getOptionLabel={opt => opt.name}
+          value={allTags.filter(t => form.tags.some(ft => ft.id === t.id))}
+          onChange={(_e, selected) => set('tags', selected.map(t => ({ id: t.id, name: t.name, slug: t.slug, color: t.color })))}
+          isOptionEqualToValue={(opt, val) => opt.id === val.id}
+          renderOption={(props, option, { selected }) => (
+            <li {...props} key={option.id}>
+              <Checkbox icon={<CheckBoxOutlineBlank fontSize="small" />} checkedIcon={<CheckBoxIcon fontSize="small" />} checked={selected} sx={{ mr: 1 }} />
+              {option.color && <Box component="span" sx={{ display: 'inline-block', width: 12, height: 12, borderRadius: '50%', backgroundColor: option.color, mr: 1 }} />}
+              {option.name}
+            </li>
+          )}
+          renderTags={(value, getTagProps) => value.map((tag, index) => {
+            const { key, ...rest } = getTagProps({ index });
+            return (
+              <Chip key={key} label={tag.name} {...rest}
+                sx={{ backgroundColor: tag.color || undefined, color: tag.color ? '#fff' : undefined,
+                  '& .MuiChip-deleteIcon': { color: tag.color ? 'rgba(255,255,255,0.7)' : undefined } }}
+                variant={tag.color ? 'filled' : 'outlined'} />
+            );
+          })}
+          renderInput={params => <TextField {...params} label="Tags" placeholder="Search tags…" />}
+        />
+      </Paper>
 
       {/* Row 3: Alert banner — full width */}
       <Divider sx={{ my: 2 }} />
