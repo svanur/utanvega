@@ -37,7 +37,7 @@ export default function RunningTripsPage({ mode, onToggleMode }: { mode: Palette
     };
 
     return (
-        <Layout mode={mode} onToggleMode={onToggleMode} maxWidth="sm" breadcrumb={[{ label: t('nav.runningTrip') }]}>
+        <Layout mode={mode} onToggleMode={onToggleMode} maxWidth="sm" breadcrumb={[{ label: t('nav.runningTrip') }]} excludePromoFlags={['ad_top_promo_2']}>
             <Box sx={{ py: 2 }}>
                 <Typography variant="h4" fontWeight={700} gutterBottom>
                     {t('runningTrips.title')}
