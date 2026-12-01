@@ -90,7 +90,7 @@ public class CreateEventCommandHandler : IRequestHandler<CreateEventCommand, (Gu
 
         if (request.TagIds != null)
         {
-            foreach (var tagId in request.TagIds)
+            foreach (var tagId in request.TagIds.ToHashSet())
             {
                 _context.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
             }
