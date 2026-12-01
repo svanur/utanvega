@@ -60,6 +60,10 @@ type LayoutProps = PropsWithChildren<{
     maxWidth?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | false;
     bottomContent?: ReactNode;
     breadcrumb?: BreadcrumbItem[];
+    /** Flags to exclude from the top PromoStrip's rotation pool — e.g. a promo slot that
+     *  links to this very page (#1979's /jolaleikur/2026, which renders its own big banner
+     *  inline instead). Bottom PromoStrip is untouched. */
+    excludePromoFlags?: string[];
 }>;
 
 function openExternal(href: string) {
@@ -95,7 +99,7 @@ function ScrollToTopButton() {
 // compute the same total offset without duplicating the 28px as an untraceable magic number.
 export const STAGING_BANNER_HEIGHT = 28;
 
-export default function Layout({ children, mode, onToggleMode, maxWidth = 'md', bottomContent, breadcrumb }: LayoutProps) {
+export default function Layout({ children, mode, onToggleMode, maxWidth = 'md', bottomContent, breadcrumb, excludePromoFlags }: LayoutProps) {
     const navigate = useNavigate();
     const { t } = useTranslation();
     const theme = useTheme();
@@ -417,7 +421,7 @@ export default function Layout({ children, mode, onToggleMode, maxWidth = 'md', 
 
                 <Container maxWidth={maxWidth} sx={{ py: 4, flex: 1 }}>
                     {isEnabled('hero_band') && heroTheme && <Box sx={{ mb: 3 }}><HeroBand theme={heroTheme} isDark={mode === 'dark'} /></Box>}
-                    <PromoStrip position="top" />
+                    <PromoStrip position="top" excludeFlags={excludePromoFlags} />
                     {isEnabled('event_day_banner') && <EventDayBanner />}
                     <div id="main-content" />
                     {children}
