@@ -386,6 +386,77 @@ describe('RacesPage tag filter (#1951)', () => {
     });
 });
 
+// #1989: "Open for registration" advanced-filter checkbox — mirrors the tag filter's test
+// shape above (URL hydration, round-trip, active-filter count) and adds a checkbox-click
+// round-trip, since this filter is reached via a literal checkbox rather than a chip/pill.
+describe('RacesPage open-for-registration filter (#1989)', () => {
+    const openEvent = makeEvent({
+        id: 'event-open', slug: 'open-run', name: 'Open Registration Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        registrationUrl: 'https://example.com/register', registrationStatus: 'Open',
+        distances: [{ label: '10 km', ticketStatus: 'Available' }],
+    });
+    const closedEvent = makeEvent({
+        id: 'event-closed', slug: 'closed-run', name: 'Closed Registration Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        registrationUrl: null, registrationStatus: null,
+    });
+
+    it('filters to only the event open for registration for ?openReg=true', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        renderRacesPage('/events?openReg=true');
+
+        await waitFor(() => {
+            expect(screen.getByText('Open Registration Run')).not.toBeNull();
+            expect(screen.queryByText('Closed Registration Run')).toBeNull();
+        });
+    });
+
+    it('round-trips openReg=true back to the URL unchanged once settled', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        setSearchParamsSpy.mockClear();
+        renderRacesPage('/events?openReg=true');
+
+        await act(async () => { await Promise.resolve(); });
+        const writes = setSearchParamsSpy.mock.calls
+            .map(([params]) => (params as URLSearchParams).get('openReg'))
+            .filter((v): v is string => v !== null);
+        for (const v of writes) {
+            expect(v).toBe('true');
+        }
+    });
+
+    it('counts the filter in the active-filter count button', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        renderRacesPage('/events?openReg=true');
+
+        await waitFor(() => {
+            expect(screen.getByText('1 filter active')).not.toBeNull();
+        });
+    });
+
+    it('pre-checks the checkbox when loaded from ?openReg=true, and unchecking it clears the URL param', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        renderRacesPage('/events?openReg=true');
+
+        const checkbox = await screen.findByLabelText('Open for registration') as HTMLInputElement;
+        expect(checkbox.checked).toBe(true);
+
+        setSearchParamsSpy.mockClear();
+        fireEvent.click(checkbox);
+
+        await waitFor(() => {
+            const lastCall = setSearchParamsSpy.mock.calls.at(-1);
+            const params = lastCall?.[0] as URLSearchParams;
+            expect(params.get('openReg')).toBeNull();
+        });
+        await waitFor(() => {
+            expect(screen.getByText('Open Registration Run')).not.toBeNull();
+            expect(screen.getByText('Closed Registration Run')).not.toBeNull();
+        });
+    });
+});
+
 // #1489: navigator.clipboard.writeText(...) is a Promise-returning API; the Copy URL and Copy
 // list buttons used to flip to the "copied" checkmark unconditionally, right after firing the
 // call, so a rejected promise (permission denied, insecure context, etc.) still showed a success

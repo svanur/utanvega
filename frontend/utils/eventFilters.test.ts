@@ -18,6 +18,7 @@ const DEFAULT_FILTERS: EventFilters = {
     favoritesOnly: false,
     distanceBuckets: [],
     confirmedDateOnly: false,
+    openForRegistrationOnly: false,
     selectedTags: [],
 };
 
@@ -443,6 +444,78 @@ describe('applyFilters — confirmed date only filter', () => {
         ];
         const result = applyFilters(events, { ...DEFAULT_FILTERS, confirmedDateOnly: true }, '', [], false);
         expect(result.map(e => e.slug)).toEqual(['active']);
+    });
+});
+
+// #1989: "Open for registration" mirrors the exact conditions that gate the Register button
+// itself (see ticketStatus.ts's isAllUnavailableForRegistration/isRegistrationRequired) — a
+// registrationUrl, a non-past daysUntil, at least one registerable distance, and a
+// registrationStatus that isn't NotRequired/Invitational.
+describe('applyFilters — open for registration only filter', () => {
+    it('keeps a qualifying event: registrationUrl set, daysUntil >= 0, a registerable distance, registrationStatus required', () => {
+        const events = [
+            makeEvent({
+                slug: 'open', registrationUrl: 'https://example.com/reg', daysUntil: 5,
+                registrationStatus: 'Open', distances: [{ label: '10km', ticketStatus: 'Available' }],
+            }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, openForRegistrationOnly: true }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual(['open']);
+    });
+
+    it('excludes an event with no registrationUrl', () => {
+        const events = [
+            makeEvent({
+                slug: 'no-url', registrationUrl: null, daysUntil: 5,
+                registrationStatus: 'Open', distances: [{ label: '10km', ticketStatus: 'Available' }],
+            }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, openForRegistrationOnly: true }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
+    });
+
+    it('excludes an event whose daysUntil is in the past', () => {
+        const events = [
+            makeEvent({
+                slug: 'past', registrationUrl: 'https://example.com/reg', daysUntil: -1,
+                registrationStatus: 'Open', distances: [{ label: '10km', ticketStatus: 'Available' }],
+            }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, openForRegistrationOnly: true }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
+    });
+
+    it('excludes an event whose every distance is unavailable for registration', () => {
+        const events = [
+            makeEvent({
+                slug: 'sold-out', registrationUrl: 'https://example.com/reg', daysUntil: 5,
+                registrationStatus: 'Open', distances: [{ label: '10km', ticketStatus: 'SoldOut' }],
+            }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, openForRegistrationOnly: true }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
+    });
+
+    it('excludes a NotRequired-status event', () => {
+        const events = [
+            makeEvent({
+                slug: 'not-required', registrationUrl: 'https://example.com/reg', daysUntil: 5,
+                registrationStatus: 'NotRequired', distances: [{ label: '10km', ticketStatus: 'Available' }],
+            }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, openForRegistrationOnly: true }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
+    });
+
+    it('excludes an Invitational-status event', () => {
+        const events = [
+            makeEvent({
+                slug: 'invitational', registrationUrl: 'https://example.com/reg', daysUntil: 5,
+                registrationStatus: 'Invitational', distances: [{ label: '10km', ticketStatus: 'Available' }],
+            }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, openForRegistrationOnly: true }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
     });
 });
 
