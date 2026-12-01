@@ -91,6 +91,9 @@ function makeEvent(overrides: Partial<EventSummary> = {}): EventSummary {
     };
 }
 
+// #1953: EventTableView's sort state is now fully controlled (lifted into RacesPage) — these
+// tests are about unrelated rendering behavior, so sortField/sortDir/onSortChange are passed a
+// fixed default (daysUntil/asc) and a no-op, mirroring the component's own pre-#1953 default.
 function renderTable(events: EventSummary[]) {
     const theme = createAppTheme('light');
     return render(
@@ -103,6 +106,9 @@ function renderTable(events: EventSummary[]) {
                     isFavoriteEvent={() => false}
                     weekRange={null}
                     months={[]}
+                    sortField="daysUntil"
+                    sortDir="asc"
+                    onSortChange={() => {}}
                 />
             </ThemeProvider>
         </HistoryRouter>
@@ -128,12 +134,68 @@ function renderTableWithHistorySpy(events: EventSummary[]) {
                     isFavoriteEvent={() => false}
                     weekRange={null}
                     months={[]}
+                    sortField="daysUntil"
+                    sortDir="asc"
+                    onSortChange={() => {}}
                 />
             </ThemeProvider>
         </HistoryRouter>
     );
     return { ...utils, pushSpy };
 }
+
+// #1953: EventTableView's sort is now fully controlled via sortField/sortDir/onSortChange props
+// instead of an internal useState — these cover that the component reads the active column from
+// the props (not its own state) and reports clicks back up rather than sorting locally.
+describe('EventTableView sort is a fully controlled component (#1953)', () => {
+    function renderTableWithSort(sortField: string, sortDir: string, onSortChange: (field: string) => void) {
+        const theme = createAppTheme('light');
+        return render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <EventTableView
+                        events={[makeEvent()]}
+                        userLocation={null}
+                        onToggleFavorite={() => {}}
+                        isFavoriteEvent={() => false}
+                        weekRange={null}
+                        months={[]}
+                        sortField={sortField as never}
+                        sortDir={sortDir as never}
+                        onSortChange={onSortChange as never}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+    }
+
+    it('reports a Date column click as onSortChange("daysUntil"), not a local state change', () => {
+        const onSortChange = vi.fn();
+        renderTableWithSort('name', 'asc', onSortChange);
+
+        fireEvent.click(screen.getByText('Date'));
+
+        expect(onSortChange).toHaveBeenCalledWith('daysUntil');
+    });
+
+    it('reports a Location column click as onSortChange("locationName")', () => {
+        const onSortChange = vi.fn();
+        renderTableWithSort('daysUntil', 'asc', onSortChange);
+
+        fireEvent.click(screen.getByText('Location'));
+
+        expect(onSortChange).toHaveBeenCalledWith('locationName');
+    });
+
+    it('marks the column matching the sortField prop active, not a hardcoded default', () => {
+        renderTableWithSort('name', 'desc', () => {});
+
+        const nameLabel = screen.getByText('Name').closest('.MuiTableSortLabel-root');
+        const dateLabel = screen.getByText('Date').closest('.MuiTableSortLabel-root');
+        expect(nameLabel?.className).toContain('Mui-active');
+        expect(dateLabel?.className).not.toContain('Mui-active');
+    });
+});
 
 describe('EventTableView Register button respects per-race NotStarted ticketStatus (#1601)', () => {
     it('hides the Register button when every race is NotStarted and registration is Open', () => {

@@ -102,6 +102,8 @@ import { NewYearSplitter } from '../components/NewYearSplitter';
 
 const EventTableView = lazy(() => import('../components/EventTableView'));
 const EventMapView = lazy(() => import('../components/EventMapView'));
+import type { SortField, SortDir } from '../components/EventTableView';
+import { sortOptionToTableSort, tableSortToSortOption, type EventSortOption } from '../utils/eventSort';
 
 type ViewMode = 'list' | 'map' | 'table';
 
@@ -215,7 +217,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
     const [locationLoading, setLocationLoading] = useState(false);
     const [locationDenied, setLocationDenied] = useState(false);
-    const [sortBy, setSortBy] = useState<'date' | 'distance' | 'name'>('date');
+    // #1953: canonical sort state is now the table's raw SortField/SortDir pair, shared with the
+    // `sort`/`dir` URL params (URL-read/write effects below) and EventTableView's column clicks —
+    // the list-view dropdown's three named options are derived from it via eventSort.ts's
+    // tableSortToSortOption/sortOptionToTableSort, not stored separately. Mirrors TrailList.tsx's
+    // #1948 shape, minus the legacy-token disambiguation that one needs (no pre-existing `?sort=`
+    // links to preserve for events).
+    const [sortField, setSortField] = useState<SortField>('daysUntil');
+    const [sortDir, setSortDir] = useState<SortDir>('asc');
+    // Derived every render — tableSortToSortOption is pure and cheap, and a table-only field (e.g.
+    // one picked by clicking a table-only column) has no dropdown equivalent, so this falls back
+    // to 'date' without erroring per #1953's acceptance criteria.
+    const sortBy: EventSortOption = tableSortToSortOption(sortField, sortDir) ?? 'date';
     const [pullOffset, setPullOffset] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const [showSwipeHint, setShowSwipeHint] = useState(false);
@@ -256,16 +269,25 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         );
     }, []);
 
+    // #1953: applies one of the dropdown's 3 named options to the shared sortField/sortDir state
+    // via eventSort.ts's sortOptionToTableSort — used by handleSortChange below instead of its old
+    // direct setSortBy calls.
+    const applySortOption = (option: EventSortOption) => {
+        const mapped = sortOptionToTableSort(option);
+        setSortField(mapped.field);
+        setSortDir(mapped.dir);
+    };
+
     const handleSortChange = (value: 'date' | 'distance' | 'name') => {
-        if (value !== 'distance') { setSortBy(value); return; }
-        if (userLocation) { setSortBy('distance'); return; }
+        if (value !== 'distance') { applySortOption(value); return; }
+        if (userLocation) { applySortOption('distance'); return; }
         if (!navigator.geolocation) return;
         setLocationLoading(true);
         navigator.geolocation.getCurrentPosition(
             pos => {
                 setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
                 setLocationDenied(false);
-                setSortBy('distance');
+                applySortOption('distance');
                 setLocationLoading(false);
             },
             err => {
@@ -273,6 +295,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                 setLocationLoading(false);
             },
         );
+    };
+
+    // #1953: EventTableView's column clicks now call this instead of owning their own sortField/
+    // sortDir state — same toggle-direction-on-repeat-click shape the component used to have
+    // internally.
+    const handleTableSortChange = (field: SortField) => {
+        if (sortField === field) {
+            setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
+        } else {
+            setSortField(field);
+            setSortDir('asc');
+        }
     };
 
     // One-time swipe hint: show a brief peek animation on the first upcoming card
@@ -319,6 +353,13 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         const q = searchParams.get('q');
         const all = searchParams.get('all');
         const VALID_BUCKETS: RaceDistanceBucket[] = ['<10', '10-21', '21-42', '42-100', '100+'];
+        // #1953: `sort` is a raw EventTableView SortField name (table-field vocabulary — see
+        // eventSort.ts), not one of the list-view dropdown's 3 named options; `dir` defaults to
+        // 'asc' when absent/invalid. VALID_SORT_FIELDS must stay in sync with EventTableView's own
+        // SortField union.
+        const VALID_SORT_FIELDS: SortField[] = ['name', 'daysUntil', 'nextEditionDate', 'locationName', 'activityType', 'type', 'distance'];
+        const sortParam = searchParams.get('sort');
+        const dirParam = searchParams.get('dir');
 
         const next: EventFilters = {
             activityTypes: activity ? activity.split(',') : [],
@@ -354,6 +395,17 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         // URL (e.g. right after the sync effect below wrote it) must not replace `filters` with a
         // new-but-equal object, or the two effects would ping-pong off each other's re-renders.
         setFilters(prev => (eventFiltersEqual(prev, next) ? prev : next));
+        // #1953: reset to the shared default (daysUntil/asc) when `sort` is absent/invalid —
+        // mirrors every other field in this effect's symmetric read/reset shape. setState with an
+        // unchanged primitive value is a no-op, so this is safe to call unconditionally on every
+        // searchParams change without its own value-equality bail-out.
+        if (sortParam && (VALID_SORT_FIELDS as string[]).includes(sortParam)) {
+            setSortField(sortParam as SortField);
+            setSortDir(dirParam === 'desc' ? 'desc' : 'asc');
+        } else {
+            setSortField('daysUntil');
+            setSortDir('asc');
+        }
     }, [searchParams]);
 
     // Sync filters → URL params (skip defaults to keep URL clean)
@@ -384,6 +436,11 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('favorites', filters.favoritesOnly ? 'true' : null);
         set('confirmed', filters.confirmedDateOnly ? 'true' : null);
         set('tags', filters.selectedTags.length ? filters.selectedTags.join(',') : null);
+        // #1953: skip the default (daysUntil/asc) to keep the URL clean, same as every other field
+        // above — written as the raw SortField name, not a dropdown option (see eventSort.ts).
+        const sortIsDefault = sortField === 'daysUntil' && sortDir === 'asc';
+        set('sort', sortIsDefault ? null : sortField);
+        set('dir', sortIsDefault ? null : sortDir);
 
         // #1026: the hydration effect above now reacts to every `searchParams` change (not just
         // mount), so skip the actual navigation when nothing would change — otherwise writing an
@@ -393,7 +450,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSearchParams(params, { replace: true });
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [search, filters, includeAllEvents]);
+    }, [search, filters, includeAllEvents, sortField, sortDir]);
 
     // Set urlInitialized after the sync effect so the sync effect skips the first render
     useEffect(() => { urlInitialized.current = true; }, []);
@@ -1974,7 +2031,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                     )
                 ) : viewMode === 'table' ? (
                     <Suspense fallback={<Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}>
-                        <EventTableView events={sortedFiltered} userLocation={userLocation} onToggleFavorite={toggleFavoriteEvent} isFavoriteEvent={isFavoriteEvent} weekRange={weekRange} months={filters.months} />
+                        <EventTableView events={sortedFiltered} userLocation={userLocation} onToggleFavorite={toggleFavoriteEvent} isFavoriteEvent={isFavoriteEvent} weekRange={weekRange} months={filters.months} sortField={sortField} sortDir={sortDir} onSortChange={handleTableSortChange} />
                     </Suspense>
                 ) : (
                     <Suspense fallback={<Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}>
