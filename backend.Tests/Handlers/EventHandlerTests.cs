@@ -6334,4 +6334,33 @@ public class EventHandlerTests : IDisposable
         Assert.Equal("Public Detail Tag En", tag.NameEn);
         Assert.Equal("#fedcba", tag.Color);
     }
+
+    [Fact]
+    public async Task GetAllEventDetails_IncludesTags()
+    {
+        var ev = CreateTestEvent("Tags Admin Detail Event");
+        ev.Slug = "tags-admin-detail-event";
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagId, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Admin Detail Tag", NameEn: "Admin Detail Tag En", Color: "#112233"), CancellationToken.None);
+            ctx.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var queryCtx = _factory.CreateContext();
+        var handler = new GetAllEventDetailsQueryHandler(queryCtx);
+        var result = await handler.Handle(new GetAllEventDetailsQuery(), CancellationToken.None);
+
+        var eventDetail = Assert.Single(result, e => e.Slug == "tags-admin-detail-event");
+        Assert.NotNull(eventDetail.Tags);
+        var tag = Assert.Single(eventDetail.Tags!);
+        Assert.Equal("Admin Detail Tag", tag.Name);
+        Assert.Equal("Admin Detail Tag En", tag.NameEn);
+        Assert.Equal("#112233", tag.Color);
+    }
 }
