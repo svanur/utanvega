@@ -195,7 +195,22 @@ export default function AdventCalendarPage({ mode, onToggleMode }: AdventCalenda
     const prizes = t('advent.rules.prizes', { returnObjects: true }) as string[];
 
     return (
-        <Layout mode={mode} onToggleMode={onToggleMode} breadcrumb={[{ label: t('advent.pageTitle') }]}>
+        <Layout
+            mode={mode}
+            onToggleMode={onToggleMode}
+            breadcrumb={[{ label: t('advent.pageTitle') }]}
+            // This page is the jolaleikur rotation slot's own destination — showing the small
+            // banner here would link back to the page the visitor is already on. The big
+            // banner below replaces it inline instead of going through PromoStrip (#1979).
+            excludePromoFlags={['ad_top_promo_4']}
+        >
+            <Box
+                component="img"
+                src="/sponsors/joladagatal-2026-banner-big.jpg"
+                alt={t('advent.pageTitle')}
+                sx={{ width: '100%', height: 'auto', display: 'block', borderRadius: 2, mb: 3 }}
+            />
+
             <Box sx={{ mb: 3, display: 'flex', alignItems: 'center' }}>
                 <Tabs
                     value={tab}
