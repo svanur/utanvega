@@ -831,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_1": {
+                "title": "Smarter table-view sorting, a jólaleikur banner fix, and tidied-up promo links",
+                "description": "The trails table view no longer loses your sort direction when you bookmark a name/distance sort, picks up a legacy sort link correctly even when table view was already remembered from a previous visit, and no longer trusts a stale cached flag before confirming the Jóladagatal advent calendar is live. The registration-opens chip in the events table now sits in the Date column, matching the list view's style. The Jóladagatal advent-game promo banner no longer links back to itself on its own page, and the running-trip promo banner does the same on the Switzerland 2026 trip page it advertises."
+            },
             "v1_19_0": {
                 "title": "Jóladagatal advent quiz, smarter trail/event tables, and tip-form fixes",
                 "description": "A new Jóladagatal advent calendar brings a daily quiz with prizes through December — answer each day's question to earn an entry, with a rules page explaining how it works. The trails table view adds a popularity column and clickable sort headers, scales better on narrow screens, and no longer shows duplicate difficulty/activity-type chips. Event and race cards, rows, and table views now support right-click \"open in new tab\" and show a \"Registration opens\" chip ahead of time. The tip-reporting form now remembers what you were writing if you close it, and reopens automatically after a successful send. Favorites no longer flash empty on load."

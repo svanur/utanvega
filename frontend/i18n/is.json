@@ -831,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_1": {
+                "title": "Bæta við borða fyrir jóladagataæ",
+                "description": "Stór og smár borði fyrir jóladagatal."
+            },
             "v1_19_0": {
                 "title": "Jólaleikur hlaupadagskra.is, lagfæringar á ábendingaforminu og hægri smellur á viðburðalista",
                 "description": "Nýr jólaleikur á vefnum frá 1 - 24 desember með glæsilegum vinningum. Viðburða- og hlaupakort, línur og töflur styðja nú hægrismell til að opna í nýjum flipa. Skráningarupplýsingar birtast nú í viðburðalista. Ábendingaformið opnast sjálfkrafa aftur eftir að ábending er send inn."
