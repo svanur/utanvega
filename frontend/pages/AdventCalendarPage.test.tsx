@@ -28,8 +28,15 @@ void i18n.use(initReactI18next).init({
 // NewsletterPage.test.tsx's #1645 precedent mocks out Layout: it pulls in useMediaQuery (jsdom
 // has no window.matchMedia implementation, so a real Layout render throws). Mocked to a bare
 // passthrough so AdventCalendarPage's own content — the thing under test — still renders.
+//
+// #1979: also records every prop Layout is called with (via layoutPropsSpy) so a test below
+// can assert excludePromoFlags reaches Layout without needing a real PromoStrip render.
+const { layoutPropsSpy } = vi.hoisted(() => ({ layoutPropsSpy: vi.fn() }));
 vi.mock('../components/Layout', () => ({
-    default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    default: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
+        layoutPropsSpy(props);
+        return <div>{children}</div>;
+    },
 }));
 
 // #1945: AdventCalendarPage now also calls useFeatureFlags(), which internally fires its own
@@ -415,5 +422,37 @@ describe('AdventCalendarPage door dialog polish (#1960)', () => {
         for (const choice of ['A', 'B', 'C', 'D']) {
             expect(screen.queryByText(choice)).toBeNull();
         }
+    });
+});
+
+// #1979: the jolaleikur rotation slot (ad_top_promo_4) links to this very page, so PromoStrip's
+// small banner would be a self-link here — this page renders a big banner inline instead and
+// tells Layout to drop ad_top_promo_4 from the top PromoStrip's rotation pool.
+describe('AdventCalendarPage big banner (#1979)', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        mockEnabledFlags.current = new Set();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    it('renders the big banner image directly in page content, not via PromoStrip', () => {
+        renderPage();
+
+        const banner = screen.getByRole('img', { name: en.advent.pageTitle });
+        expect(banner.getAttribute('src')).toBe('/sponsors/joladagatal-2026-banner-big.jpg');
+    });
+
+    it('passes excludePromoFlags={["ad_top_promo_4"]} to Layout', () => {
+        renderPage();
+
+        expect(layoutPropsSpy).toHaveBeenCalledWith(
+            expect.objectContaining({ excludePromoFlags: ['ad_top_promo_4'] }),
+        );
     });
 });

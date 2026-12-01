@@ -26,11 +26,13 @@ function pickRotation(active: PromoSlot[]): PromoSlot[] {
     return picked;
 }
 
-export default function PromoStrip({ position }: { position: 'top' | 'bottom' }) {
+export default function PromoStrip({ position, excludeFlags }: { position: 'top' | 'bottom'; excludeFlags?: string[] }) {
     const { t } = useTranslation();
     const { isEnabled } = useFeatureFlags();
 
-    const active = PROMO_SLOTS.filter(slot => slot.position === position && isEnabled(slot.flag, slot.defaultEnabled ?? true));
+    const active = PROMO_SLOTS
+        .filter(slot => !excludeFlags?.includes(slot.flag))
+        .filter(slot => slot.position === position && isEnabled(slot.flag, slot.defaultEnabled ?? true));
     const rotated = pickRotation(active);
 
     if (rotated.length === 0) return null;

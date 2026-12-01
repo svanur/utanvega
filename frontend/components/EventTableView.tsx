@@ -429,6 +429,19 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                         />
                                                     )}
                                                 </Stack>
+                                                {/* #1926 review round 4: same gate as the Links-column chip used to carry — moved here
+                                                    (and alongside RacesPage's list-view equivalent) so the info is read with the date it
+                                                    refers to, not mixed in among registration/results/video links. Filled, not outlined,
+                                                    to match the list-view pill (blue bg, white text) instead of the Links column's old
+                                                    outlined style. */}
+                                                {isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens && (
+                                                    <Chip
+                                                        label={t('races.registrationOpensOn', { date: formatNextDate(event.registrationOpens.slice(0, 10), t) })}
+                                                        size="small"
+                                                        color="info"
+                                                        sx={{ fontSize: '0.65rem', height: 20 }}
+                                                    />
+                                                )}
                                             </Stack>
                                         ) : (
                                             <Typography variant="body2" color="text.secondary">—</Typography>
@@ -527,25 +540,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                     {/* Links */}
                                     <TableCell align="center">
                                         <Stack alignItems="center" spacing={0.5}>
-                                            {/* #1926 review round 4: the opens-chip's gate is isAllUnavailableForRegistration(distances)
-                                                — same as round 2 — but deliberately does NOT require event.registrationUrl, unlike the
-                                                registrationUrl-gated chain below. Two reasons that must both hold:
-                                                (a) an org can set a NotStarted edition's opening date before publishing the
-                                                    registration link itself (round 3's bug — registrationUrl would otherwise gate it out);
-                                                (b) a Series race can have its own RegistrationOpensMinutesBeforeRace window already open
-                                                    (EditionStatusHelpers.cs:103-126) even while the edition-level registrationStatus is
-                                                    still NotStarted — that race's distances entry won't read as unavailable, so
-                                                    isAllUnavailableForRegistration is false and this chip correctly stays out of the way
-                                                    of that race's own working Register button (round 3's unconditional top branch broke
-                                                    this). */}
-                                            {isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens ? (
-                                                <Chip
-                                                    label={t('races.registrationOpensOn', { date: formatNextDate(event.registrationOpens.slice(0, 10), t) })}
-                                                    size="small"
-                                                    color="info"
-                                                    variant="outlined"
-                                                />
-                                            ) : event.registrationUrl && event.daysUntil != null && event.daysUntil >= 0 && isRegistrationRequired(event.registrationStatus) ? (
+                                            {event.registrationUrl && event.daysUntil != null && event.daysUntil >= 0 && isRegistrationRequired(event.registrationStatus) ? (
                                                 isAllSoldOut(event.distances) ? (
                                                     <Chip
                                                         label={t('races.ticketStatus.SoldOut', 'Sold out')}
@@ -597,8 +592,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                                     360°
                                                 </Button>
                                             )}
-                                            {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl &&
-                                                !(isAllUnavailableForRegistration(event.distances) && event.registrationStatus === 'NotStarted' && event.registrationOpens) && (
+                                            {!event.registrationUrl && !event.resultsUrl && !event.youtubeUrl && (
                                                 <Typography variant="body2" color="text.secondary">—</Typography>
                                             )}
                                         </Stack>
