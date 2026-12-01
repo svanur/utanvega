@@ -20,6 +20,8 @@ export interface EventFilters {
     // #1588: keeps only events whose server-computed edition status is a confirmed, non-cancelled
     // date — see the confirmedDateOnly predicate in applyFilters below for the exact condition.
     confirmedDateOnly: boolean;
+    // #1951: tag slugs, AND-combined — mirrors useTrails.ts's selectedTags filter.
+    selectedTags: string[];
 }
 
 // #1026: used by RacesPage's URL→state hydration effect to bail out of `setFilters` when the
@@ -42,7 +44,8 @@ export function eventFiltersEqual(a: EventFilters, b: EventFilters): boolean {
         && arraysEqual(a.itraPoints, b.itraPoints)
         && arraysEqual(a.certifications, b.certifications)
         && arraysEqual(a.championships, b.championships)
-        && arraysEqual(a.distanceBuckets, b.distanceBuckets);
+        && arraysEqual(a.distanceBuckets, b.distanceBuckets)
+        && arraysEqual(a.selectedTags, b.selectedTags);
 }
 
 export function parseDistanceKm(label: string): number | null {
@@ -164,6 +167,11 @@ export function applyFilters(
             if (km === null) return true; // unparseable label: include rather than silently drop
             return f.distanceBuckets.some(b => matchesDistanceBucket(km, b));
         });
+    });
+    // #1951: AND logic, mirrors useTrails.ts's selectedTags predicate.
+    if (f.selectedTags.length > 0) result = result.filter(c => {
+        const eventTagSlugs = c.tags?.map(t => t.slug) || [];
+        return f.selectedTags.every(tag => eventTagSlugs.includes(tag));
     });
     return result;
 }

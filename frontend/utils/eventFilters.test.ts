@@ -18,6 +18,7 @@ const DEFAULT_FILTERS: EventFilters = {
     favoritesOnly: false,
     distanceBuckets: [],
     confirmedDateOnly: false,
+    selectedTags: [],
 };
 
 // Minimal EventSummary factory — only the fields applyFilters actually reads are meaningful,
@@ -472,6 +473,50 @@ describe('applyFilters — distance bucket filter', () => {
         ];
         const result = applyFilters(events, { ...DEFAULT_FILTERS, distanceBuckets: ['<10'] }, '', [], false);
         expect(result.map(e => e.slug)).toEqual(['weird-label']);
+    });
+});
+
+// #1951: AND logic — an event must carry every selected tag slug, mirrors useTrails.ts's own
+// selectedTags predicate.
+describe('applyFilters — tag filter', () => {
+    it('returns all events unchanged when no tags are selected', () => {
+        const events = [
+            makeEvent({ slug: 'tagged', tags: [{ name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null }] }),
+            makeEvent({ slug: 'untagged', tags: [] }),
+        ];
+        const result = applyFilters(events, DEFAULT_FILTERS, '', [], false);
+        expect(result.map(e => e.slug).sort()).toEqual(['tagged', 'untagged']);
+    });
+
+    it('keeps only events carrying the single selected tag', () => {
+        const events = [
+            makeEvent({ slug: 'match', tags: [{ name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null }] }),
+            makeEvent({ slug: 'no-match', tags: [{ name: 'Byrjendur', nameEn: 'Beginners', slug: 'byrjendur', color: null }] }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, selectedTags: ['fjallahlaup'] }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual(['match']);
+    });
+
+    it('with two tags selected, keeps only events carrying both (AND logic), dropping one that carries only some', () => {
+        const events = [
+            makeEvent({
+                slug: 'both',
+                tags: [
+                    { name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null },
+                    { name: 'Byrjendur', nameEn: 'Beginners', slug: 'byrjendur', color: null },
+                ],
+            }),
+            makeEvent({ slug: 'only-one', tags: [{ name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null }] }),
+            makeEvent({ slug: 'neither', tags: [] }),
+        ];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, selectedTags: ['fjallahlaup', 'byrjendur'] }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual(['both']);
+    });
+
+    it('drops an event with no tags field at all when a tag is selected', () => {
+        const events = [makeEvent({ slug: 'no-tags-field' })];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, selectedTags: ['fjallahlaup'] }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
     });
 });
 
