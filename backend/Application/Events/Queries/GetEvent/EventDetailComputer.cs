@@ -82,6 +82,8 @@ internal static class EventDetailComputer
             .Include(e => e.Editions)
                 .ThenInclude(ed => ed.PhotoGalleries)
                     .ThenInclude(g => g.Photographer)
+            .Include(e => e.EventTags)
+                .ThenInclude(et => et.Tag)
             .FirstOrDefaultAsync(e => e.Slug == slug, cancellationToken);
 
         if (ev == null) return null;

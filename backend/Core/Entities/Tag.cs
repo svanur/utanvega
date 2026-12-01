@@ -13,4 +13,5 @@ public class Tag
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<TrailTag> TrailTags { get; set; } = new List<TrailTag>();
+    public ICollection<EventTag> EventTags { get; set; } = new List<EventTag>();
 }

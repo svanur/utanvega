@@ -16,6 +16,7 @@ public class UtanvegaDbContext : DbContext
     public DbSet<TrailLocation> TrailLocations => Set<TrailLocation>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<TrailTag> TrailTags => Set<TrailTag>();
+    public DbSet<EventTag> EventTags => Set<EventTag>();
     public DbSet<ChangeLog> ChangeLogs => Set<ChangeLog>();
     public DbSet<TrailView> TrailViews => Set<TrailView>();
     public DbSet<FeatureFlag> FeatureFlags => Set<FeatureFlag>();
@@ -138,6 +139,21 @@ public class UtanvegaDbContext : DbContext
                   .HasForeignKey(tt => tt.TagId);
 
             entity.HasIndex(tt => new { tt.TrailId, tt.TagId }).IsUnique();
+        });
+
+        modelBuilder.Entity<EventTag>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            entity.HasOne(et => et.Event)
+                  .WithMany(e => e.EventTags)
+                  .HasForeignKey(et => et.EventId);
+
+            entity.HasOne(et => et.Tag)
+                  .WithMany(t => t.EventTags)
+                  .HasForeignKey(et => et.TagId);
+
+            entity.HasIndex(et => new { et.EventId, et.TagId }).IsUnique();
         });
 
         modelBuilder.Entity<TrailView>(entity =>

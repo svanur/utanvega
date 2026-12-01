@@ -7,5 +7,6 @@ public record TagDto(
     string Slug,
     string? Color,
     int TrailCount,
-    string? TranslationHashes
+    string? TranslationHashes,
+    int EventCount = 0
 );

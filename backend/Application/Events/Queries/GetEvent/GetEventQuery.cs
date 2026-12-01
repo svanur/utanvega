@@ -4,6 +4,7 @@ using Utanvega.Backend.Application.Caching;
 using Utanvega.Backend.Application.Events;
 using Utanvega.Backend.Application.Events.Queries.GetEvents;
 using Utanvega.Backend.Application.PhotoGalleries;
+using Utanvega.Backend.Application.Trails.Queries.GetTrails;
 using Utanvega.Backend.Core.Entities;
 using Utanvega.Backend.Core.Services;
 using Utanvega.Backend.Infrastructure.Persistence;
@@ -50,7 +51,9 @@ public record EventDetailDto(
     string? EditionStatus = null,
     bool EditionEffectiveCancelled = false,
     string? OrganizerSlug = null,
-    string? LocationSlug = null
+    string? LocationSlug = null,
+    // #1949: tags attached to this event via EventTag, mirroring TrailDto.Tags (GetTrailsQuery).
+    List<TagInfoDto>? Tags = null
 );
 
 public record GetEventQuery(string Slug, bool IncludeHidden = false) : IRequest<EventDetailDto?>, ICacheable
@@ -190,7 +193,10 @@ public class GetEventQueryHandler : IRequestHandler<GetEventQuery, EventDetailDt
             EditionStatus: computed.EditionStatus,
             EditionEffectiveCancelled: computed.EditionEffectiveCancelled,
             OrganizerSlug: ev.Organizer != null ? ev.Organizer.Slug : null,
-            LocationSlug: ev.Location != null ? ev.Location.Slug : null
+            LocationSlug: ev.Location != null ? ev.Location.Slug : null,
+            Tags: ev.EventTags
+                .Select(et => new TagInfoDto(et.Tag.Name, et.Tag.NameEn, et.Tag.Slug, et.Tag.Color))
+                .ToList()
         );
     }
 }
