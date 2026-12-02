@@ -1133,7 +1133,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                                 sx={{
                                                     ...FILTER_CHIP_SX,
                                                     backgroundColor: selected ? (tag.color || 'primary.main') : undefined,
-                                                    color: selected ? '#fff' : undefined,
+                                                    color: selected ? theme.palette.getContrastText(tag.color || theme.palette.primary.main) : undefined,
                                                     borderColor: tag.color || undefined,
                                                 }}
                                                 variant={selected ? 'filled' : 'outlined'}
