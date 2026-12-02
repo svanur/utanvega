@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
+  alpha,
   Autocomplete,
   Box,
   Button,
@@ -18,6 +19,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import LockIcon from '@mui/icons-material/Lock';
@@ -103,6 +105,7 @@ interface TrailFormCardProps {
 }
 
 function TrailFormCardInner({ trail: initialTrail, onClose, onSaved, onNotify }: TrailFormCardProps) {
+  const theme = useTheme();
   const [trail, setTrail] = useState<TrailDetail>(initialTrail);
   const initialEnRef = useRef<{ nameEn: string | null; descriptionEn: string | null }>({
     nameEn: initialTrail.nameEn, descriptionEn: initialTrail.descriptionEn,
@@ -525,8 +528,9 @@ function TrailFormCardInner({ trail: initialTrail, onClose, onSaved, onNotify }:
             const { key, ...rest } = getTagProps({ index });
             return (
               <Chip key={key} label={tag.name} {...rest}
-                sx={{ backgroundColor: tag.color || undefined, color: tag.color ? '#fff' : undefined,
-                  '& .MuiChip-deleteIcon': { color: tag.color ? 'rgba(255,255,255,0.7)' : undefined } }}
+                sx={{ backgroundColor: tag.color || undefined,
+                  color: tag.color ? theme.palette.getContrastText(tag.color) : undefined,
+                  '& .MuiChip-deleteIcon': { color: tag.color ? alpha(theme.palette.getContrastText(tag.color), 0.7) : undefined } }}
                 variant={tag.color ? 'filled' : 'outlined'} />
             );
           })}
