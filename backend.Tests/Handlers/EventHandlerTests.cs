@@ -239,6 +239,40 @@ public class EventHandlerTests : IDisposable
         Assert.IsType<PostgresException>(ex.InnerException);
     }
 
+    [Fact]
+    public async Task Create_Event_WithUnknownTagId_ThrowsValidationException()
+    {
+        // #2003: TagIds previously went straight into EventTags with no existence check, so a
+        // bad Guid reached SaveChangesAsync as an FK violation and surfaced as an unhandled 500
+        // instead of a structured 400 — the same ValidationException convention UpdateTrailCommand
+        // already uses for a bad TerrainType.
+        using var ctx = _factory.CreateContext();
+        var handler = new CreateEventCommandHandler(ctx, _cacheInvalidator);
+
+        var unknownTagId = Guid.NewGuid();
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            handler.Handle(new CreateEventCommand(
+                Name: "Laugavegur Ultra",
+                Slug: "laugavegur-ultra",
+                Description: null,
+                Type: "Race",
+                ActivityType: "TrailRunning",
+                Status: "Active",
+                OrganizerName: null,
+                OrganizerWebsite: null,
+                OrganizerId: null,
+                AlertMessage: null,
+                AlertSeverity: null,
+                LocationId: null,
+                ScheduleRule: null,
+                SocialLinks: null,
+                TagIds: [unknownTagId]
+            ), CancellationToken.None));
+
+        using var verifyCtx = _factory.CreateContext();
+        Assert.False(await verifyCtx.Events.AnyAsync(e => e.Slug == "laugavegur-ultra"));
+    }
+
     // ─── UpdateEventCommand ───
 
     [Fact]
@@ -313,6 +347,49 @@ public class EventHandlerTests : IDisposable
         ), CancellationToken.None);
 
         Assert.False(result);
+    }
+
+    [Fact]
+    public async Task Update_Event_WithUnknownTagId_ThrowsValidationException()
+    {
+        // #2003: the tag-sync loop's "Add new tags" step had the same gap as CreateEvent — an
+        // unknown Guid in TagIds must be rejected before it reaches SaveChangesAsync as an FK
+        // violation.
+        var ev = CreateTestEvent();
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+        }
+
+        using var updateCtx = _factory.CreateContext();
+        var handler = new UpdateEventCommandHandler(updateCtx, _cacheInvalidator);
+        var unknownTagId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            handler.Handle(new UpdateEventCommand(
+                Id: ev.Id,
+                Name: ev.Name,
+                Slug: null,
+                Description: null,
+                Type: "Race",
+                ActivityType: "TrailRunning",
+                Status: "Active",
+                OrganizerName: null,
+                OrganizerWebsite: null,
+                OrganizerId: null,
+                AlertMessage: null,
+                AlertSeverity: null,
+                LocationId: null,
+                ScheduleRule: null,
+                SocialLinks: null,
+                GpxPointLat: null,
+                GpxPointLng: null,
+                TagIds: [unknownTagId]
+            ), CancellationToken.None));
+
+        using var verifyCtx = _factory.CreateContext();
+        Assert.Empty(verifyCtx.EventTags.Where(t => t.EventId == ev.Id));
     }
 
     // ─── DeleteEventCommand ───
