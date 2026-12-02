@@ -831,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_2": {
+                "title": "Merki á viðburði, opið fyrir skráningu og deilanleg röðun",
+                "description": "Nú er hægt að merkja(tag) viðburði í stjórnborði, og viðburðasíðan birtir merkin sem nú er hægt að sía eftir. Nýtt í ítarlegu leitinni: „Opið fyrir skráningu“, birtir aðeins viðburði með opna skráningu. Röðun viðburðalistans er nú vistuð í vefslóðinni, svo deild slóð haldi valinni röðun. Litir á merkjaflögum í stjórnborði og á viðburðasíðunni fylgja nú þemanu í stað hvíts litar."
+            },
             "v1_19_1": {
                 "title": "Bæta við borða fyrir jóladagataæ",
                 "description": "Stór og smár borði fyrir jóladagatal."
@@ -1656,6 +1660,7 @@
             "weekendOnly": "Aðeins um helgar",
             "favoritesOnly": "Sýna eingöngu eftirlæti",
             "confirmedDateOnly": "Aðeins staðfestar dagsetningar",
+            "openForRegistration": "Opið fyrir skráningu",
             "reset": "Hreinsa síur",
             "noResults": "Engir viðburðir passa við valdar síur",
             "activeCount_one": "{{count}} sía virk",

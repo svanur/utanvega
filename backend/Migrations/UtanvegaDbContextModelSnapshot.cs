@@ -276,6 +276,28 @@ namespace Utanvega.Backend.Migrations
                     b.ToTable("EventEditions");
                 });
 
+            modelBuilder.Entity("Utanvega.Backend.Core.Entities.EventTag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TagId");
+
+                    b.HasIndex("EventId", "TagId")
+                        .IsUnique();
+
+                    b.ToTable("EventTags");
+                });
+
             modelBuilder.Entity("Utanvega.Backend.Core.Entities.FeatureFlag", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1149,6 +1171,25 @@ namespace Utanvega.Backend.Migrations
                     b.Navigation("Trail");
                 });
 
+            modelBuilder.Entity("Utanvega.Backend.Core.Entities.EventTag", b =>
+                {
+                    b.HasOne("Utanvega.Backend.Core.Entities.Event", "Event")
+                        .WithMany("EventTags")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Utanvega.Backend.Core.Entities.Tag", "Tag")
+                        .WithMany("EventTags")
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("Tag");
+                });
+
             modelBuilder.Entity("Utanvega.Backend.Core.Entities.Location", b =>
                 {
                     b.HasOne("Utanvega.Backend.Core.Entities.Location", "Parent")
@@ -1258,6 +1299,8 @@ namespace Utanvega.Backend.Migrations
             modelBuilder.Entity("Utanvega.Backend.Core.Entities.Event", b =>
                 {
                     b.Navigation("Editions");
+
+                    b.Navigation("EventTags");
                 });
 
             modelBuilder.Entity("Utanvega.Backend.Core.Entities.EventEdition", b =>
@@ -1286,6 +1329,8 @@ namespace Utanvega.Backend.Migrations
 
             modelBuilder.Entity("Utanvega.Backend.Core.Entities.Tag", b =>
                 {
+                    b.Navigation("EventTags");
+
                     b.Navigation("TrailTags");
                 });
 

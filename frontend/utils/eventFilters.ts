@@ -1,5 +1,6 @@
 import type { EventSummary } from '../hooks/useEvents';
 import { getWeekRange } from './eventUtils';
+import { isAllUnavailableForRegistration, isRegistrationRequired } from './ticketStatus';
 
 export type RaceDistanceBucket = '<10' | '10-21' | '21-42' | '42-100' | '100+';
 
@@ -20,6 +21,13 @@ export interface EventFilters {
     // #1588: keeps only events whose server-computed edition status is a confirmed, non-cancelled
     // date — see the confirmedDateOnly predicate in applyFilters below for the exact condition.
     confirmedDateOnly: boolean;
+    // #1989: keeps only events currently open for registration — see the
+    // openForRegistrationOnly predicate in applyFilters below for the exact condition, which
+    // reuses the same isAllUnavailableForRegistration/isRegistrationRequired checks that already
+    // gate the Register button elsewhere on this page.
+    openForRegistrationOnly: boolean;
+    // #1951: tag slugs, AND-combined — mirrors useTrails.ts's selectedTags filter.
+    selectedTags: string[];
 }
 
 // #1026: used by RacesPage's URL→state hydration effect to bail out of `setFilters` when the
@@ -36,13 +44,15 @@ export function eventFiltersEqual(a: EventFilters, b: EventFilters): boolean {
         && a.mountainRaceOnly === b.mountainRaceOnly
         && a.favoritesOnly === b.favoritesOnly
         && a.confirmedDateOnly === b.confirmedDateOnly
+        && a.openForRegistrationOnly === b.openForRegistrationOnly
         && arraysEqual(a.activityTypes, b.activityTypes)
         && arraysEqual(a.months, b.months)
         && arraysEqual(a.locations, b.locations)
         && arraysEqual(a.itraPoints, b.itraPoints)
         && arraysEqual(a.certifications, b.certifications)
         && arraysEqual(a.championships, b.championships)
-        && arraysEqual(a.distanceBuckets, b.distanceBuckets);
+        && arraysEqual(a.distanceBuckets, b.distanceBuckets)
+        && arraysEqual(a.selectedTags, b.selectedTags);
 }
 
 export function parseDistanceKm(label: string): number | null {
@@ -156,6 +166,12 @@ export function applyFilters(
     // and confirmed (not merely tentative/unconfirmed); editionEffectiveCancelled covers the case
     // where that status is still 'Confirmed' but the edition has since been cancelled.
     if (f.confirmedDateOnly) result = result.filter(c => c.editionStatus === 'Confirmed' && !c.editionEffectiveCancelled);
+    // #1989: "Open for registration" — mirrors the exact conditions that gate the Register button
+    // itself elsewhere on this page, so this filter can't drift from what clicking the button
+    // would actually let you do.
+    if (f.openForRegistrationOnly) result = result.filter(c =>
+        !!c.registrationUrl && c.daysUntil != null && c.daysUntil >= 0 &&
+        !isAllUnavailableForRegistration(c.distances) && isRegistrationRequired(c.registrationStatus));
     if (f.favoritesOnly) result = result.filter(c => favoriteEvents.includes(c.slug));
     if (f.distanceBuckets.length > 0) result = result.filter(c => {
         if (!c.distances?.length) return false;
@@ -164,6 +180,11 @@ export function applyFilters(
             if (km === null) return true; // unparseable label: include rather than silently drop
             return f.distanceBuckets.some(b => matchesDistanceBucket(km, b));
         });
+    });
+    // #1951: AND logic, mirrors useTrails.ts's selectedTags predicate.
+    if (f.selectedTags.length > 0) result = result.filter(c => {
+        const eventTagSlugs = c.tags?.map(t => t.slug) || [];
+        return f.selectedTags.every(tag => eventTagSlugs.includes(tag));
     });
     return result;
 }

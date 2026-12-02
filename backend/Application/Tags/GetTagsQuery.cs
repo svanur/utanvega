@@ -20,7 +20,7 @@ public class GetTagsQueryHandler : IRequestHandler<GetTagsQuery, List<TagDto>>
         return await _context.Tags
             .AsNoTracking()
             .OrderBy(t => t.Name)
-            .Select(t => new TagDto(t.Id, t.Name, t.NameEn, t.Slug, t.Color, t.TrailTags.Count, t.TranslationHashes))
+            .Select(t => new TagDto(t.Id, t.Name, t.NameEn, t.Slug, t.Color, t.TrailTags.Count, t.TranslationHashes, t.EventTags.Count))
             .ToListAsync(cancellationToken);
     }
 }

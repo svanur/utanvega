@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Utanvega.Backend.Application.Caching;
 using Utanvega.Backend.Application.Events;
 using Utanvega.Backend.Application.PhotoGalleries;
+using Utanvega.Backend.Application.Trails.Queries.GetTrails;
 using Utanvega.Backend.Core.Entities;
 using Utanvega.Backend.Core.Services;
 using Utanvega.Backend.Infrastructure.Persistence;
@@ -45,6 +46,8 @@ public class GetEventsQueryHandler : IRequestHandler<GetEventsQuery, List<EventS
             .Include(e => e.Editions)
                 .ThenInclude(ed => ed.PhotoGalleries)
                     .ThenInclude(g => g.Photographer)
+            .Include(e => e.EventTags)
+                .ThenInclude(et => et.Tag)
             .AsQueryable();
 
         if (!request.IncludeHidden)
@@ -389,7 +392,10 @@ public class GetEventsQueryHandler : IRequestHandler<GetEventsQuery, List<EventS
                 RegistrationCloses: relevantEdition?.RegistrationCloses,
                 RegistrationOpens: relevantEdition?.RegistrationOpens,
                 RecentlyCompletedSeriesRace: recentlyCompletedSeriesRace,
-                LocationType: e.Location?.Type.ToString()
+                LocationType: e.Location?.Type.ToString(),
+                Tags: e.EventTags
+                    .Select(et => new TagInfoDto(et.Tag.Name, et.Tag.NameEn, et.Tag.Slug, et.Tag.Color))
+                    .ToList()
             );
         }).ToList();
     }

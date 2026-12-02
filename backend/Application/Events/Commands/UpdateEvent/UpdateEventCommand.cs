@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Utanvega.Backend.Application.Caching;
@@ -29,7 +30,8 @@ public record UpdateEventCommand(
     string? DescriptionEn = null,
     string? OrganizerNameEn = null,
     string? AlertMessageEn = null,
-    Dictionary<string, string>? TranslationHashes = null
+    Dictionary<string, string>? TranslationHashes = null,
+    List<Guid>? TagIds = null
 ) : IRequest<bool>;
 
 public class UpdateEventCommandHandler : IRequestHandler<UpdateEventCommand, bool>
@@ -48,6 +50,7 @@ public class UpdateEventCommandHandler : IRequestHandler<UpdateEventCommand, boo
         var ev = await _context.Events
             .Include(e => e.Editions)
             .ThenInclude(ed => ed.Races)
+            .Include(e => e.EventTags)
             .FirstOrDefaultAsync(e => e.Id == request.Id, cancellationToken);
 
         if (ev == null) return false;
@@ -88,6 +91,39 @@ public class UpdateEventCommandHandler : IRequestHandler<UpdateEventCommand, boo
         if (request.TranslationHashes != null)
             ev.TranslationHashes = JsonSerializer.Serialize(request.TranslationHashes);
         ev.UpdatedAt = DateTime.UtcNow;
+
+        // Sync Tags
+        if (request.TagIds != null)
+        {
+            var currentTags = ev.EventTags.ToList();
+            var requestedTagIds = request.TagIds.ToHashSet();
+
+            // Remove tags not in the request
+            foreach (var current in currentTags)
+            {
+                if (!requestedTagIds.Contains(current.TagId))
+                    _context.EventTags.Remove(current);
+            }
+
+            // Add new tags
+            var existingTagIds = currentTags.Select(t => t.TagId).ToHashSet();
+            var newTagIds = requestedTagIds.Where(id => !existingTagIds.Contains(id)).ToList();
+            if (newTagIds.Count > 0)
+            {
+                var realTagIds = await _context.Tags.AsNoTracking()
+                    .Where(t => newTagIds.Contains(t.Id))
+                    .Select(t => t.Id)
+                    .ToListAsync(cancellationToken);
+                var missingTagIds = newTagIds.Except(realTagIds).ToList();
+                if (missingTagIds.Count > 0)
+                    throw new ValidationException($"Unknown TagIds: {string.Join(", ", missingTagIds)}.");
+            }
+
+            foreach (var tagId in newTagIds)
+            {
+                _context.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            }
+        }
 
         await _context.SaveChangesAsync(cancellationToken);
         _cacheInvalidator.InvalidateEvent(ev.Slug);

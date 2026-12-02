@@ -37,6 +37,7 @@ import {
   type EventType,
   type RegistrationStatus,
 } from '../hooks/useEvents';
+import { useTags, type TagDto } from '../hooks/useTags';
 import { useTrails, type Trail } from '../hooks/useTrails';
 import { useTranslate } from '../hooks/useTranslate';
 import { useBackToList } from '../hooks/useBackToList';
@@ -116,11 +117,15 @@ interface FormState {
   type: EventType;
   activityType: ActivityType;
   status: EventStatus;
+  // #1995: same TagDto shape useTags() returns directly — unlike EventFormCard.tsx's
+  // SelectedEventTag, there's no pre-existing event.tags (no id of its own) to resolve against
+  // allTags here, since the event doesn't exist yet, so the plain TagDto list is enough.
+  tags: TagDto[];
 }
 
 // #663: new events default to Hidden ("Draft") rather than Unconfirmed.
 function empty(): FormState {
-  return { name: '', nameEn: '', slug: '', type: 'Race', activityType: 'TrailRunning', status: 'Hidden' };
+  return { name: '', nameEn: '', slug: '', type: 'Race', activityType: 'TrailRunning', status: 'Hidden', tags: [] };
 }
 
 interface EventWizardPageProps {
@@ -149,6 +154,8 @@ interface EventDetailsStepProps extends EventWizardPageProps {
 export function EventDetailsStep({ onNotify, form, setForm, onCreated }: EventDetailsStepProps) {
   const handleBackToList = useBackToList('/events');
   const { events, createEvent } = useEvents();
+  // #1995: same hook EventFormCard.tsx:260 already uses to back its own Tags Autocomplete.
+  const { tags: allTags } = useTags();
   const [saving, setSaving] = useState(false);
   const { translate, translating } = useTranslate(msg => onNotify(msg, 'error'));
   // #970: explicit id/labelId pairing so these three Selects have an accessible name reachable via
@@ -185,6 +192,9 @@ export function EventDetailsStep({ onNotify, form, setForm, onCreated }: EventDe
         type: form.type,
         activityType: form.activityType,
         status: form.status,
+        // #1995: sent as the full current selection (possibly empty), never omitted — mirrors
+        // EventFormCard.tsx's own handleSave comment on why tagIds must always be the full set.
+        tagIds: form.tags.map(t => t.id),
       });
       onNotify(`"${form.name.trim()}" created`, 'success');
       // #665: the event now exists — advance to Step 2 in the same page rather than navigating
@@ -254,6 +264,48 @@ export function EventDetailsStep({ onNotify, form, setForm, onCreated }: EventDe
             </Select>
           </FormControl>
         </Box>
+
+        {/* #1995: same Autocomplete component/behavior as EventFormCard.tsx's own Tags section
+            (multi-select, disableCloseOnSelect, colour-dot renderOption, coloured Chip
+            renderTags) — lets an event start with tags already assigned instead of always
+            landing at zero until an admin opens it back up on EventDetailPage to add them. */}
+        <Autocomplete
+          multiple
+          disableCloseOnSelect
+          options={allTags}
+          value={form.tags}
+          onChange={(_e, selected) => set('tags', selected)}
+          getOptionLabel={opt => opt.name}
+          isOptionEqualToValue={(opt, val) => opt.id === val.id}
+          renderOption={(props, option, { selected }) => {
+            const { key, ...rest } = props;
+            return (
+              <Box component="li" key={key} {...rest} sx={{ ...TOUCH_TARGET_SX, display: 'flex', alignItems: 'center' }}>
+                <Checkbox
+                  icon={<CheckBoxOutlineBlankIcon fontSize="small" />}
+                  checkedIcon={<CheckBoxIcon fontSize="small" />}
+                  checked={selected}
+                  sx={{ mr: 1 }}
+                />
+                {option.color && <Box component="span" sx={{ display: 'inline-block', width: 12, height: 12, borderRadius: '50%', backgroundColor: option.color, mr: 1 }} />}
+                {option.name}
+              </Box>
+            );
+          }}
+          renderTags={(value, getTagProps) => value.map((tag, index) => {
+            const { key, ...rest } = getTagProps({ index });
+            return (
+              <Chip key={key} label={tag.name} {...rest}
+                sx={{ backgroundColor: tag.color || undefined, color: tag.color ? '#fff' : undefined,
+                  '& .MuiChip-deleteIcon': { color: tag.color ? 'rgba(255,255,255,0.7)' : undefined } }}
+                variant={tag.color ? 'filled' : 'outlined'} />
+            );
+          })}
+          renderInput={params => (
+            <TextField {...params} size="small" label="Tags" placeholder="Search tags…"
+              sx={{ '& .MuiOutlinedInput-root': TOUCH_TARGET_SX }} />
+          )}
+        />
       </Stack>
 
       <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mt: 3 }}>

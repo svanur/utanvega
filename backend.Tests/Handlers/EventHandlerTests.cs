@@ -239,6 +239,40 @@ public class EventHandlerTests : IDisposable
         Assert.IsType<PostgresException>(ex.InnerException);
     }
 
+    [Fact]
+    public async Task Create_Event_WithUnknownTagId_ThrowsValidationException()
+    {
+        // #2003: TagIds previously went straight into EventTags with no existence check, so a
+        // bad Guid reached SaveChangesAsync as an FK violation and surfaced as an unhandled 500
+        // instead of a structured 400 — the same ValidationException convention UpdateTrailCommand
+        // already uses for a bad TerrainType.
+        using var ctx = _factory.CreateContext();
+        var handler = new CreateEventCommandHandler(ctx, _cacheInvalidator);
+
+        var unknownTagId = Guid.NewGuid();
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            handler.Handle(new CreateEventCommand(
+                Name: "Laugavegur Ultra",
+                Slug: "laugavegur-ultra",
+                Description: null,
+                Type: "Race",
+                ActivityType: "TrailRunning",
+                Status: "Active",
+                OrganizerName: null,
+                OrganizerWebsite: null,
+                OrganizerId: null,
+                AlertMessage: null,
+                AlertSeverity: null,
+                LocationId: null,
+                ScheduleRule: null,
+                SocialLinks: null,
+                TagIds: [unknownTagId]
+            ), CancellationToken.None));
+
+        using var verifyCtx = _factory.CreateContext();
+        Assert.False(await verifyCtx.Events.AnyAsync(e => e.Slug == "laugavegur-ultra"));
+    }
+
     // ─── UpdateEventCommand ───
 
     [Fact]
@@ -313,6 +347,49 @@ public class EventHandlerTests : IDisposable
         ), CancellationToken.None);
 
         Assert.False(result);
+    }
+
+    [Fact]
+    public async Task Update_Event_WithUnknownTagId_ThrowsValidationException()
+    {
+        // #2003: the tag-sync loop's "Add new tags" step had the same gap as CreateEvent — an
+        // unknown Guid in TagIds must be rejected before it reaches SaveChangesAsync as an FK
+        // violation.
+        var ev = CreateTestEvent();
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+        }
+
+        using var updateCtx = _factory.CreateContext();
+        var handler = new UpdateEventCommandHandler(updateCtx, _cacheInvalidator);
+        var unknownTagId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            handler.Handle(new UpdateEventCommand(
+                Id: ev.Id,
+                Name: ev.Name,
+                Slug: null,
+                Description: null,
+                Type: "Race",
+                ActivityType: "TrailRunning",
+                Status: "Active",
+                OrganizerName: null,
+                OrganizerWebsite: null,
+                OrganizerId: null,
+                AlertMessage: null,
+                AlertSeverity: null,
+                LocationId: null,
+                ScheduleRule: null,
+                SocialLinks: null,
+                GpxPointLat: null,
+                GpxPointLng: null,
+                TagIds: [unknownTagId]
+            ), CancellationToken.None));
+
+        using var verifyCtx = _factory.CreateContext();
+        Assert.Empty(verifyCtx.EventTags.Where(t => t.EventId == ev.Id));
     }
 
     // ─── DeleteEventCommand ───
@@ -6038,5 +6115,329 @@ public class EventHandlerTests : IDisposable
         var summary = Assert.Single(result, e => e.Slug == "no-gallery-summary-event");
         Assert.NotNull(summary.Galleries);
         Assert.Empty(summary.Galleries!);
+    }
+
+    // ─── EventTags (#1949) ───
+
+    [Fact]
+    public async Task Create_Event_WithTagIds_CreatesOneEventTagPerTag()
+    {
+        Guid tagA, tagB;
+        using (var ctx = _factory.CreateContext())
+        {
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagA, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Tag A", Color: null), CancellationToken.None);
+            (tagB, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Tag B", Color: null), CancellationToken.None);
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var handler = new CreateEventCommandHandler(ctx2, _cacheInvalidator);
+        var (id, _) = await handler.Handle(new CreateEventCommand(
+            Name: "Tagged Event",
+            Slug: "tagged-event-create",
+            Description: null,
+            Type: "Race",
+            ActivityType: "TrailRunning",
+            Status: "Active",
+            OrganizerName: null,
+            OrganizerWebsite: null,
+            OrganizerId: null,
+            AlertMessage: null,
+            AlertSeverity: null,
+            LocationId: null,
+            ScheduleRule: null,
+            SocialLinks: null,
+            TagIds: new List<Guid> { tagA, tagB }
+        ), CancellationToken.None);
+
+        using var verifyCtx = _factory.CreateContext();
+        var eventTags = verifyCtx.EventTags.Where(et => et.EventId == id).ToList();
+        Assert.Equal(2, eventTags.Count);
+        Assert.Contains(eventTags, et => et.TagId == tagA);
+        Assert.Contains(eventTags, et => et.TagId == tagB);
+    }
+
+    [Fact]
+    public async Task Create_Event_WithDuplicateTagId_CreatesOneEventTagPerDistinctTag()
+    {
+        Guid tagA, tagB;
+        using (var ctx = _factory.CreateContext())
+        {
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagA, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Tag C", Color: null), CancellationToken.None);
+            (tagB, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Tag D", Color: null), CancellationToken.None);
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var handler = new CreateEventCommandHandler(ctx2, _cacheInvalidator);
+        var (id, _) = await handler.Handle(new CreateEventCommand(
+            Name: "Duplicate Tagged Event",
+            Slug: "duplicate-tagged-event-create",
+            Description: null,
+            Type: "Race",
+            ActivityType: "TrailRunning",
+            Status: "Active",
+            OrganizerName: null,
+            OrganizerWebsite: null,
+            OrganizerId: null,
+            AlertMessage: null,
+            AlertSeverity: null,
+            LocationId: null,
+            ScheduleRule: null,
+            SocialLinks: null,
+            TagIds: new List<Guid> { tagA, tagB, tagA }
+        ), CancellationToken.None);
+
+        using var verifyCtx = _factory.CreateContext();
+        var eventTags = verifyCtx.EventTags.Where(et => et.EventId == id).ToList();
+        Assert.Equal(2, eventTags.Count);
+        Assert.Contains(eventTags, et => et.TagId == tagA);
+        Assert.Contains(eventTags, et => et.TagId == tagB);
+    }
+
+    [Fact]
+    public async Task Update_Event_WithTagIds_OnEventWithNoTags_CreatesExactlyRequestedEventTags()
+    {
+        var ev = CreateTestEvent("Untagged Event");
+        Guid tagA, tagB;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagA, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Update Tag A", Color: null), CancellationToken.None);
+            (tagB, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Update Tag B", Color: null), CancellationToken.None);
+        }
+
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new UpdateEventCommandHandler(ctx, _cacheInvalidator);
+            await handler.Handle(BuildUpdateEventCommand(ev, tagIds: new List<Guid> { tagA, tagB }), CancellationToken.None);
+        }
+
+        using var verifyCtx = _factory.CreateContext();
+        var eventTags = verifyCtx.EventTags.Where(et => et.EventId == ev.Id).ToList();
+        Assert.Equal(2, eventTags.Count);
+        Assert.Contains(eventTags, et => et.TagId == tagA);
+        Assert.Contains(eventTags, et => et.TagId == tagB);
+    }
+
+    [Fact]
+    public async Task Update_Event_WithTagIds_AddRemoveDiff_LeavesSharedTagRowUntouched()
+    {
+        // Acceptance: [tagA,tagB] -> [tagB,tagC] removes tagA, adds tagC, and leaves tagB's
+        // EventTag row untouched (not deleted+recreated) — asserted via the row's own Id staying
+        // the same across the update.
+        var ev = CreateTestEvent("Retagged Event");
+        Guid tagA, tagB, tagC;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagA, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Diff Tag A", Color: null), CancellationToken.None);
+            (tagB, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Diff Tag B", Color: null), CancellationToken.None);
+            (tagC, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Diff Tag C", Color: null), CancellationToken.None);
+        }
+
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new UpdateEventCommandHandler(ctx, _cacheInvalidator);
+            await handler.Handle(BuildUpdateEventCommand(ev, tagIds: new List<Guid> { tagA, tagB }), CancellationToken.None);
+        }
+
+        Guid tagBRowId;
+        using (var ctx = _factory.CreateContext())
+        {
+            tagBRowId = ctx.EventTags.Single(et => et.EventId == ev.Id && et.TagId == tagB).Id;
+        }
+
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new UpdateEventCommandHandler(ctx, _cacheInvalidator);
+            await handler.Handle(BuildUpdateEventCommand(ev, tagIds: new List<Guid> { tagB, tagC }), CancellationToken.None);
+        }
+
+        using var verifyCtx = _factory.CreateContext();
+        var eventTags = verifyCtx.EventTags.Where(et => et.EventId == ev.Id).ToList();
+        Assert.Equal(2, eventTags.Count);
+        Assert.DoesNotContain(eventTags, et => et.TagId == tagA);
+        Assert.Contains(eventTags, et => et.TagId == tagC);
+        // tagB's row survives with the same Id — proves it was left alone, not removed and re-added.
+        var tagBRow = Assert.Single(eventTags, et => et.TagId == tagB);
+        Assert.Equal(tagBRowId, tagBRow.Id);
+    }
+
+    [Fact]
+    public async Task Update_Event_WithNullTagIds_LeavesExistingEventTagsUntouched()
+    {
+        var ev = CreateTestEvent("Null TagIds Event");
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagId, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Untouched Tag", Color: null), CancellationToken.None);
+
+            ctx.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new UpdateEventCommandHandler(ctx, _cacheInvalidator);
+            // TagIds omitted (null) — existing EventTag rows must be left exactly as they are.
+            await handler.Handle(BuildUpdateEventCommand(ev, tagIds: null), CancellationToken.None);
+        }
+
+        using var verifyCtx = _factory.CreateContext();
+        var eventTags = verifyCtx.EventTags.Where(et => et.EventId == ev.Id).ToList();
+        var tag = Assert.Single(eventTags);
+        Assert.Equal(tagId, tag.TagId);
+    }
+
+    // Shared helper for the TagIds sync tests above — fills in every other UpdateEventCommand
+    // field with the source event's own current values, isolating TagIds as the only thing
+    // meaningfully varying between calls (same spirit as CreateTestEvent/CreateTestEdition).
+    private static UpdateEventCommand BuildUpdateEventCommand(Event ev, List<Guid>? tagIds) =>
+        new(
+            Id: ev.Id,
+            Name: ev.Name,
+            Slug: ev.Slug,
+            Description: ev.Description,
+            Type: ev.Type.ToString(),
+            ActivityType: ev.ActivityType.ToString(),
+            Status: ev.Status.ToString(),
+            OrganizerName: ev.OrganizerName,
+            OrganizerWebsite: ev.OrganizerWebsite,
+            OrganizerId: ev.OrganizerId,
+            AlertMessage: ev.AlertMessage,
+            AlertSeverity: ev.AlertSeverity,
+            LocationId: ev.LocationId,
+            ScheduleRule: null,
+            SocialLinks: null,
+            GpxPointLat: null,
+            GpxPointLng: null,
+            TagIds: tagIds
+        );
+
+    [Fact]
+    public async Task GetEvents_Summary_IncludesTags()
+    {
+        var ev = CreateTestEvent("Tags Summary Event");
+        ev.Slug = "tags-summary-event";
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagId, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Summary Tag", NameEn: "Summary Tag En", Color: "#123456"), CancellationToken.None);
+            ctx.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var queryCtx = _factory.CreateContext();
+        var handler = new GetEventsQueryHandler(queryCtx, _scheduleEngine);
+        var result = await handler.Handle(new GetEventsQuery(), CancellationToken.None);
+
+        var summary = Assert.Single(result, e => e.Slug == "tags-summary-event");
+        Assert.NotNull(summary.Tags);
+        var tag = Assert.Single(summary.Tags!);
+        Assert.Equal("Summary Tag", tag.Name);
+        Assert.Equal("Summary Tag En", tag.NameEn);
+        Assert.Equal("#123456", tag.Color);
+    }
+
+    [Fact]
+    public async Task GetEvent_BySlug_IncludesTags()
+    {
+        var ev = CreateTestEvent("Tags Detail Event");
+        ev.Slug = "tags-detail-event";
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagId, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Detail Tag", NameEn: "Detail Tag En", Color: "#abcdef"), CancellationToken.None);
+            ctx.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var queryCtx = _factory.CreateContext();
+        var handler = new GetEventQueryHandler(queryCtx, _scheduleEngine);
+        var result = await handler.Handle(new GetEventQuery("tags-detail-event"), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.NotNull(result!.Tags);
+        var tag = Assert.Single(result.Tags!);
+        Assert.Equal("Detail Tag", tag.Name);
+        Assert.Equal("Detail Tag En", tag.NameEn);
+        Assert.Equal("#abcdef", tag.Color);
+    }
+
+    [Fact]
+    public async Task GetPublicEvent_BySlug_IncludesTags()
+    {
+        var ev = CreateTestEvent("Tags Public Detail Event");
+        ev.Slug = "tags-public-detail-event";
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagId, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Public Detail Tag", NameEn: "Public Detail Tag En", Color: "#fedcba"), CancellationToken.None);
+            ctx.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var queryCtx = _factory.CreateContext();
+        var handler = new GetPublicEventQueryHandler(queryCtx, _scheduleEngine);
+        var result = await handler.Handle(new GetPublicEventQuery("tags-public-detail-event"), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.NotNull(result!.Tags);
+        var tag = Assert.Single(result.Tags!);
+        Assert.Equal("Public Detail Tag", tag.Name);
+        Assert.Equal("Public Detail Tag En", tag.NameEn);
+        Assert.Equal("#fedcba", tag.Color);
+    }
+
+    [Fact]
+    public async Task GetAllEventDetails_IncludesTags()
+    {
+        var ev = CreateTestEvent("Tags Admin Detail Event");
+        ev.Slug = "tags-admin-detail-event";
+        Guid tagId;
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.Events.Add(ev);
+            await ctx.SaveChangesAsync();
+
+            var tagHandler = new Utanvega.Backend.Application.Tags.CreateTagCommandHandler(ctx);
+            (tagId, _) = await tagHandler.Handle(new Utanvega.Backend.Application.Tags.CreateTagCommand(Name: "Admin Detail Tag", NameEn: "Admin Detail Tag En", Color: "#112233"), CancellationToken.None);
+            ctx.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var queryCtx = _factory.CreateContext();
+        var handler = new GetAllEventDetailsQueryHandler(queryCtx);
+        var result = await handler.Handle(new GetAllEventDetailsQuery(), CancellationToken.None);
+
+        var eventDetail = Assert.Single(result, e => e.Slug == "tags-admin-detail-event");
+        Assert.NotNull(eventDetail.Tags);
+        var tag = Assert.Single(eventDetail.Tags!);
+        Assert.Equal("Admin Detail Tag", tag.Name);
+        Assert.Equal("Admin Detail Tag En", tag.NameEn);
+        Assert.Equal("#112233", tag.Color);
     }
 }

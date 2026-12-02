@@ -326,6 +326,161 @@ describe('RacesPage months URL param is 1-indexed (#1514)', () => {
     });
 });
 
+// #1951: the `tags` URL param drives EventFilters.selectedTags (AND-logic predicate in
+// eventFilters.ts, unit-tested there) — this covers the URL round-trip and the
+// activeFilterCount/summary update specifically, mirroring the months block above.
+describe('RacesPage tag filter (#1951)', () => {
+    const taggedEvent = makeEvent({
+        id: 'event-tagged', slug: 'tagged-run', name: 'Tagged Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        tags: [{ name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null }],
+    });
+    const untaggedEvent = makeEvent({
+        id: 'event-untagged', slug: 'untagged-run', name: 'Untagged Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+    });
+
+    it('filters to only the event carrying the selected tag for ?tags=fjallahlaup', async () => {
+        mockEvents.current = [taggedEvent, untaggedEvent];
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        await waitFor(() => {
+            expect(screen.getByText('Tagged Run')).not.toBeNull();
+            expect(screen.queryByText('Untagged Run')).toBeNull();
+        });
+    });
+
+    it('does not throw and shows no tag UI when no loaded event carries any tags (pre-backfill data state)', async () => {
+        mockEvents.current = [untaggedEvent];
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        // The selected tag doesn't exist among the loaded events' own tags, so every event is
+        // filtered out — same AND-logic outcome as a real but absent tag, and the page must not
+        // throw while rendering the (empty) availableTags list.
+        await waitFor(() => {
+            expect(screen.queryByText('Untagged Run')).toBeNull();
+        });
+    });
+
+    it('round-trips tags=fjallahlaup back to the URL unchanged once settled', async () => {
+        mockEvents.current = [taggedEvent, untaggedEvent];
+        setSearchParamsSpy.mockClear();
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        await act(async () => { await Promise.resolve(); });
+        const tagsWrites = setSearchParamsSpy.mock.calls
+            .map(([params]) => (params as URLSearchParams).get('tags'))
+            .filter((v): v is string => v !== null);
+        for (const v of tagsWrites) {
+            expect(v).toBe('fjallahlaup');
+        }
+    });
+
+    it('counts the selected tag in the active-filter count button', async () => {
+        mockEvents.current = [taggedEvent, untaggedEvent];
+        renderRacesPage('/events?tags=fjallahlaup');
+
+        await waitFor(() => {
+            expect(screen.getByText('1 filter active')).not.toBeNull();
+        });
+    });
+
+    // #1998: availableTags used to be derived from the raw, unfiltered `events` array, so a tag
+    // carried only by a Hidden/Unlisted event still rendered as a clickable chip — selecting it
+    // then filtered the visible list to zero results with no indication why, since the chip's own
+    // event never shows up in that list. The fix sources availableTags from the same
+    // Hidden/Unlisted-excluding `visible` array as filterOptions/pillMeta/filtered.
+    it('does not render a filter chip for a tag that exists only on a Hidden event', async () => {
+        const hiddenTaggedEvent = makeEvent({
+            id: 'event-hidden-tagged', slug: 'hidden-tagged-run', name: 'Hidden Tagged Run',
+            status: 'Hidden', daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+            tags: [{ name: 'Leyniflokkur', nameEn: 'Secret tag', slug: 'leyniflokkur', color: null }],
+        });
+        mockEvents.current = [hiddenTaggedEvent, untaggedEvent];
+        renderRacesPage('/events');
+
+        await waitFor(() => {
+            expect(screen.getByText('Untagged Run')).not.toBeNull();
+        });
+        // The event carrying the tag is Hidden and correctly never renders; the regression this
+        // guards against is the tag's own chip rendering anyway, so check the chip label itself
+        // rather than relying on the (expected either way) absence of the event's name.
+        expect(screen.queryByText('Secret tag')).toBeNull();
+        expect(screen.queryByText('Leyniflokkur')).toBeNull();
+    });
+});
+
+// #1989: "Open for registration" advanced-filter checkbox — mirrors the tag filter's test
+// shape above (URL hydration, round-trip, active-filter count) and adds a checkbox-click
+// round-trip, since this filter is reached via a literal checkbox rather than a chip/pill.
+describe('RacesPage open-for-registration filter (#1989)', () => {
+    const openEvent = makeEvent({
+        id: 'event-open', slug: 'open-run', name: 'Open Registration Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        registrationUrl: 'https://example.com/register', registrationStatus: 'Open',
+        distances: [{ label: '10 km', ticketStatus: 'Available' }],
+    });
+    const closedEvent = makeEvent({
+        id: 'event-closed', slug: 'closed-run', name: 'Closed Registration Run',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        registrationUrl: null, registrationStatus: null,
+    });
+
+    it('filters to only the event open for registration for ?openReg=true', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        renderRacesPage('/events?openReg=true');
+
+        await waitFor(() => {
+            expect(screen.getByText('Open Registration Run')).not.toBeNull();
+            expect(screen.queryByText('Closed Registration Run')).toBeNull();
+        });
+    });
+
+    it('round-trips openReg=true back to the URL unchanged once settled', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        setSearchParamsSpy.mockClear();
+        renderRacesPage('/events?openReg=true');
+
+        await act(async () => { await Promise.resolve(); });
+        const writes = setSearchParamsSpy.mock.calls
+            .map(([params]) => (params as URLSearchParams).get('openReg'))
+            .filter((v): v is string => v !== null);
+        for (const v of writes) {
+            expect(v).toBe('true');
+        }
+    });
+
+    it('counts the filter in the active-filter count button', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        renderRacesPage('/events?openReg=true');
+
+        await waitFor(() => {
+            expect(screen.getByText('1 filter active')).not.toBeNull();
+        });
+    });
+
+    it('pre-checks the checkbox when loaded from ?openReg=true, and unchecking it clears the URL param', async () => {
+        mockEvents.current = [openEvent, closedEvent];
+        renderRacesPage('/events?openReg=true');
+
+        const checkbox = await screen.findByLabelText('Open for registration') as HTMLInputElement;
+        expect(checkbox.checked).toBe(true);
+
+        setSearchParamsSpy.mockClear();
+        fireEvent.click(checkbox);
+
+        await waitFor(() => {
+            const lastCall = setSearchParamsSpy.mock.calls.at(-1);
+            const params = lastCall?.[0] as URLSearchParams;
+            expect(params.get('openReg')).toBeNull();
+        });
+        await waitFor(() => {
+            expect(screen.getByText('Open Registration Run')).not.toBeNull();
+            expect(screen.getByText('Closed Registration Run')).not.toBeNull();
+        });
+    });
+});
+
 // #1489: navigator.clipboard.writeText(...) is a Promise-returning API; the Copy URL and Copy
 // list buttons used to flip to the "copied" checkmark unconditionally, right after firing the
 // call, so a rejected promise (permission denied, insecure context, etc.) still showed a success

@@ -102,6 +102,18 @@ import { NewYearSplitter } from '../components/NewYearSplitter';
 
 const EventTableView = lazy(() => import('../components/EventTableView'));
 const EventMapView = lazy(() => import('../components/EventMapView'));
+import type { SortField, SortDir } from '../components/EventTableView';
+import { sortOptionToTableSort, tableSortToSortOption, type EventSortOption } from '../utils/eventSort';
+
+// #2001: Record<SortField, true> forces a compile error here if EventTableView's SortField union
+// ever gains or loses a member without this object being updated in lockstep — TS rejects both a
+// missing key and an excess one against a Record<SortField, true> type. VALID_SORT_FIELDS (used
+// below to validate the `?sort=` URL param) is derived from this object's keys rather than
+// hand-copied from the union, so the two can no longer drift apart silently.
+const SORT_FIELD_MEMBERSHIP: Record<SortField, true> = {
+    name: true, daysUntil: true, nextEditionDate: true, locationName: true, activityType: true, type: true, distance: true,
+};
+const VALID_SORT_FIELDS: SortField[] = Object.keys(SORT_FIELD_MEMBERSHIP) as SortField[];
 
 type ViewMode = 'list' | 'map' | 'table';
 
@@ -147,6 +159,8 @@ const DEFAULT_FILTERS: EventFilters = {
     favoritesOnly: false,
     distanceBuckets: [],
     confirmedDateOnly: false,
+    openForRegistrationOnly: false,
+    selectedTags: [],
 };
 
 const ACTIVITY_ICONS: Record<string, React.ReactNode> = {
@@ -214,7 +228,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
     const [locationLoading, setLocationLoading] = useState(false);
     const [locationDenied, setLocationDenied] = useState(false);
-    const [sortBy, setSortBy] = useState<'date' | 'distance' | 'name'>('date');
+    // #1953: canonical sort state is now the table's raw SortField/SortDir pair, shared with the
+    // `sort`/`dir` URL params (URL-read/write effects below) and EventTableView's column clicks —
+    // the list-view dropdown's three named options are derived from it via eventSort.ts's
+    // tableSortToSortOption/sortOptionToTableSort, not stored separately. Mirrors TrailList.tsx's
+    // #1948 shape, minus the legacy-token disambiguation that one needs (no pre-existing `?sort=`
+    // links to preserve for events).
+    const [sortField, setSortField] = useState<SortField>('daysUntil');
+    const [sortDir, setSortDir] = useState<SortDir>('asc');
+    // Derived every render — tableSortToSortOption is pure and cheap, and a table-only field (e.g.
+    // one picked by clicking a table-only column) has no dropdown equivalent, so this falls back
+    // to 'date' without erroring per #1953's acceptance criteria.
+    const sortBy: EventSortOption = tableSortToSortOption(sortField, sortDir) ?? 'date';
     const [pullOffset, setPullOffset] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const [showSwipeHint, setShowSwipeHint] = useState(false);
@@ -255,16 +280,25 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         );
     }, []);
 
+    // #1953: applies one of the dropdown's 3 named options to the shared sortField/sortDir state
+    // via eventSort.ts's sortOptionToTableSort — used by handleSortChange below instead of its old
+    // direct setSortBy calls.
+    const applySortOption = (option: EventSortOption) => {
+        const mapped = sortOptionToTableSort(option);
+        setSortField(mapped.field);
+        setSortDir(mapped.dir);
+    };
+
     const handleSortChange = (value: 'date' | 'distance' | 'name') => {
-        if (value !== 'distance') { setSortBy(value); return; }
-        if (userLocation) { setSortBy('distance'); return; }
+        if (value !== 'distance') { applySortOption(value); return; }
+        if (userLocation) { applySortOption('distance'); return; }
         if (!navigator.geolocation) return;
         setLocationLoading(true);
         navigator.geolocation.getCurrentPosition(
             pos => {
                 setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
                 setLocationDenied(false);
-                setSortBy('distance');
+                applySortOption('distance');
                 setLocationLoading(false);
             },
             err => {
@@ -272,6 +306,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                 setLocationLoading(false);
             },
         );
+    };
+
+    // #1953: EventTableView's column clicks now call this instead of owning their own sortField/
+    // sortDir state — same toggle-direction-on-repeat-click shape the component used to have
+    // internally.
+    const handleTableSortChange = (field: SortField) => {
+        if (sortField === field) {
+            setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
+        } else {
+            setSortField(field);
+            setSortDir('asc');
+        }
     };
 
     // One-time swipe hint: show a brief peek animation on the first upcoming card
@@ -314,9 +360,16 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         const certs = searchParams.get('certs');
         const champs = searchParams.get('champs');
         const distance = searchParams.get('distance');
+        const tags = searchParams.get('tags');
         const q = searchParams.get('q');
         const all = searchParams.get('all');
         const VALID_BUCKETS: RaceDistanceBucket[] = ['<10', '10-21', '21-42', '42-100', '100+'];
+        // #1953: `sort` is a raw EventTableView SortField name (table-field vocabulary — see
+        // eventSort.ts), not one of the list-view dropdown's 3 named options; `dir` defaults to
+        // 'asc' when absent/invalid. VALID_SORT_FIELDS (module-level, #2001) is compile-checked
+        // against EventTableView's own SortField union rather than hand-copied.
+        const sortParam = searchParams.get('sort');
+        const dirParam = searchParams.get('dir');
 
         const next: EventFilters = {
             activityTypes: activity ? activity.split(',') : [],
@@ -339,6 +392,8 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             mountainRaceOnly: searchParams.get('mountain') === 'true',
             favoritesOnly: searchParams.get('favorites') === 'true',
             confirmedDateOnly: searchParams.get('confirmed') === 'true',
+            openForRegistrationOnly: searchParams.get('openReg') === 'true',
+            selectedTags: tags ? tags.split(',') : [],
         };
 
         setSearch(q ?? '');
@@ -351,6 +406,17 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         // URL (e.g. right after the sync effect below wrote it) must not replace `filters` with a
         // new-but-equal object, or the two effects would ping-pong off each other's re-renders.
         setFilters(prev => (eventFiltersEqual(prev, next) ? prev : next));
+        // #1953: reset to the shared default (daysUntil/asc) when `sort` is absent/invalid —
+        // mirrors every other field in this effect's symmetric read/reset shape. setState with an
+        // unchanged primitive value is a no-op, so this is safe to call unconditionally on every
+        // searchParams change without its own value-equality bail-out.
+        if (sortParam && (VALID_SORT_FIELDS as string[]).includes(sortParam)) {
+            setSortField(sortParam as SortField);
+            setSortDir(dirParam === 'desc' ? 'desc' : 'asc');
+        } else {
+            setSortField('daysUntil');
+            setSortDir('asc');
+        }
     }, [searchParams]);
 
     // Sync filters → URL params (skip defaults to keep URL clean)
@@ -380,6 +446,13 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('mountain', filters.mountainRaceOnly ? 'true' : null);
         set('favorites', filters.favoritesOnly ? 'true' : null);
         set('confirmed', filters.confirmedDateOnly ? 'true' : null);
+        set('openReg', filters.openForRegistrationOnly ? 'true' : null);
+        set('tags', filters.selectedTags.length ? filters.selectedTags.join(',') : null);
+        // #1953: skip the default (daysUntil/asc) to keep the URL clean, same as every other field
+        // above — written as the raw SortField name, not a dropdown option (see eventSort.ts).
+        const sortIsDefault = sortField === 'daysUntil' && sortDir === 'asc';
+        set('sort', sortIsDefault ? null : sortField);
+        set('dir', sortIsDefault ? null : sortDir);
 
         // #1026: the hydration effect above now reacts to every `searchParams` change (not just
         // mount), so skip the actual navigation when nothing would change — otherwise writing an
@@ -389,7 +462,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSearchParams(params, { replace: true });
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [search, filters, includeAllEvents]);
+    }, [search, filters, includeAllEvents, sortField, sortDir]);
 
     // Set urlInitialized after the sync effect so the sync effect skips the first render
     useEffect(() => { urlInitialized.current = true; }, []);
@@ -407,7 +480,9 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         (filters.mountainRaceOnly ? 1 : 0) +
         (filters.favoritesOnly ? 1 : 0) +
         (filters.confirmedDateOnly ? 1 : 0) +
-        filters.distanceBuckets.length,
+        (filters.openForRegistrationOnly ? 1 : 0) +
+        filters.distanceBuckets.length +
+        filters.selectedTags.length,
     [filters]);
 
     // #1510: shared by the activeFilterLines memo below and the matching Chip-rendering section
@@ -422,6 +497,20 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         { key: '42-100', label: t('filters.marathonTo100', 'Marathon–100 km') },
         { key: '100+', label: '100 km+' },
     ], [t]);
+
+    // #1951: client-derived from the already-loaded events' own `tags` field — mirrors
+    // TrailList.tsx's availableTags memo, no separate tags endpoint.
+    // #1998: built from `visible` (Hidden/Unlisted excluded), same predicate as filterOptions/
+    // pillMeta/filtered below — otherwise a tag only on a Hidden/Unlisted event renders as a chip
+    // that dead-ends the visible list to zero results when selected.
+    const availableTags = useMemo(() => {
+        const visible = events.filter(e => e.status !== 'Hidden' && e.status !== 'Unlisted');
+        const tagMap = new Map<string, { name: string; nameEn: string | null; slug: string; color: string | null }>();
+        visible.forEach(e => e.tags?.forEach(tag => {
+            if (!tagMap.has(tag.slug)) tagMap.set(tag.slug, tag);
+        }));
+        return Array.from(tagMap.values()).sort((a, b) => (loc(a.name, a.nameEn) ?? a.name).localeCompare(loc(b.name, b.nameEn) ?? b.name));
+    }, [events, loc]);
 
     // #1495/#1510: one Key: Value line per currently active filter for the "Copy list" clipboard
     // text's "Filters:" section, same sections/order as activeFilterCount above. Race-distance
@@ -485,6 +574,10 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             lines.push({ label: t('races.filters.confirmedDateOnly'), value: '✓' });
         }
 
+        if (filters.openForRegistrationOnly) {
+            lines.push({ label: t('races.filters.openForRegistration'), value: '✓' });
+        }
+
         if (filters.distanceBuckets.length > 0) {
             lines.push({
                 label: t('races.filters.raceDistance', 'Race distance'),
@@ -492,8 +585,16 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             });
         }
 
+        if (filters.selectedTags.length > 0) {
+            const names = filters.selectedTags.map(slug => {
+                const tag = availableTags.find(candidate => candidate.slug === slug);
+                return tag ? (loc(tag.name, tag.nameEn) ?? tag.name) : slug;
+            });
+            lines.push({ label: t('filters.tags'), value: names.join(', ') });
+        }
+
         return lines;
-    }, [filters, t, distanceBucketOptions]);
+    }, [filters, t, distanceBucketOptions, availableTags, loc]);
 
     const filterOptions = useMemo(() => {
         const visible = events.filter(e => e.status !== 'Hidden' && e.status !== 'Unlisted');
@@ -1020,7 +1121,39 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                             </Box>
                         )}
 
-                        {/* Checkboxes: Favorites · Weekend · Mountain race · Confirmed date only */}
+                        {/* #1951: Tags — client-derived from loaded events, mirrors TrailList.tsx's tag Chip section */}
+                        {availableTags.length > 0 && (
+                            <Box sx={{ mb: 1.5 }}>
+                                <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.75, display: 'block' }}>{t('filters.tags')}</Typography>
+                                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                                    {availableTags.map(tag => {
+                                        const selected = filters.selectedTags.includes(tag.slug);
+                                        return (
+                                            <Chip
+                                                key={tag.slug}
+                                                label={loc(tag.name, tag.nameEn) ?? tag.name}
+                                                size="small"
+                                                onClick={() => setFilters(f => ({
+                                                    ...f,
+                                                    selectedTags: selected
+                                                        ? f.selectedTags.filter(s => s !== tag.slug)
+                                                        : [...f.selectedTags, tag.slug],
+                                                }))}
+                                                sx={{
+                                                    ...FILTER_CHIP_SX,
+                                                    backgroundColor: selected ? (tag.color || 'primary.main') : undefined,
+                                                    color: selected ? theme.palette.getContrastText(tag.color || theme.palette.primary.main) : undefined,
+                                                    borderColor: tag.color || undefined,
+                                                }}
+                                                variant={selected ? 'filled' : 'outlined'}
+                                            />
+                                        );
+                                    })}
+                                </Box>
+                            </Box>
+                        )}
+
+                        {/* Checkboxes: Favorites · Weekend · Mountain race · Confirmed date only · Open for registration */}
                         <Box sx={{ mb: 1.5 }}>
                             <Stack direction="row" flexWrap="wrap" sx={{ gap: 0, mx: -1 }}>
                                 <FormControlLabel
@@ -1068,6 +1201,17 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                         />
                                     }
                                     label={<Typography variant="body2">{t('races.filters.confirmedDateOnly')}</Typography>}
+                                />
+                                <FormControlLabel
+                                    sx={{ mx: 1 }}
+                                    control={
+                                        <Checkbox
+                                            size="small"
+                                            checked={filters.openForRegistrationOnly}
+                                            onChange={e => setFilters(f => ({ ...f, openForRegistrationOnly: e.target.checked }))}
+                                        />
+                                    }
+                                    label={<Typography variant="body2">{t('races.filters.openForRegistration')}</Typography>}
                                 />
                             </Stack>
                         </Box>
@@ -1919,7 +2063,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                     )
                 ) : viewMode === 'table' ? (
                     <Suspense fallback={<Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}>
-                        <EventTableView events={sortedFiltered} userLocation={userLocation} onToggleFavorite={toggleFavoriteEvent} isFavoriteEvent={isFavoriteEvent} weekRange={weekRange} months={filters.months} />
+                        <EventTableView events={sortedFiltered} userLocation={userLocation} onToggleFavorite={toggleFavoriteEvent} isFavoriteEvent={isFavoriteEvent} weekRange={weekRange} months={filters.months} sortField={sortField} sortDir={sortDir} onSortChange={handleTableSortChange} />
                     </Suspense>
                 ) : (
                     <Suspense fallback={<Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}>

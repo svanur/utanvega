@@ -1,6 +1,7 @@
 namespace Utanvega.Backend.Application.Events.Queries.GetEvents;
 
 using Utanvega.Backend.Application.PhotoGalleries;
+using Utanvega.Backend.Application.Trails.Queries.GetTrails;
 using Utanvega.Backend.Core.Entities;
 
 public record RaceDistanceSummaryDto(
@@ -94,7 +95,9 @@ public record EventSummaryDto(
     SeriesRaceDto? RecentlyCompletedSeriesRace = null,
     // #1414: the linked Location's Type (Country/Area/Region/Municipality/Place/Other), surfaced
     // so admin can flag when climate data will be approximate without a separate lookup.
-    string? LocationType = null
+    string? LocationType = null,
+    // #1949: tags attached to this event via EventTag, mirroring TrailDto.Tags (GetTrailsQuery).
+    List<TagInfoDto>? Tags = null
 );
 
 public record RaceDto(
