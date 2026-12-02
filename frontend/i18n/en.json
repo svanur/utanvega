@@ -831,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_2": {
+                "title": "Event tags, an 'open for registration' filter, and shareable event-list sorting",
+                "description": "Events can now be tagged in admin, and the events page shows matching tag chips you can filter by, scoped to what's actually on screen. A new 'Open for registration' checkbox narrows the events list to races still accepting sign-ups. Sorting the events list or table now lives in the URL, so a shared link keeps your chosen order. Tag chip colors in admin's event forms and tag management, and on the events page, now follow the theme instead of a hardcoded white, and the backend validates and deduplicates tags when events are created or edited."
+            },
             "v1_19_1": {
                 "title": "Smarter table-view sorting, a jólaleikur banner fix, and tidied-up promo links",
                 "description": "The trails table view no longer loses your sort direction when you bookmark a name/distance sort, picks up a legacy sort link correctly even when table view was already remembered from a previous visit, and no longer trusts a stale cached flag before confirming the Jóladagatal advent calendar is live. The registration-opens chip in the events table now sits in the Date column, matching the list view's style. The Jóladagatal advent-game promo banner no longer links back to itself on its own page, and the running-trip promo banner does the same on the Switzerland 2026 trip page it advertises."

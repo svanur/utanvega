@@ -831,6 +831,10 @@
             }
         },
         "changelog": {
+            "v1_19_2": {
+                "title": "Merki á viðburðum, opið fyrir skráningu og deilanleg röðun",
+                "description": "Nú er hægt að merkja viðburði í stjórnborðinu, og viðburðasíðan birtir samsvarandi merkjaflögur sem þú getur síað eftir. Nýr gátreitur, „Opið fyrir skráningu“, þrengir viðburðalistann niður í hlaup sem taka enn við skráningum. Röðun viðburðalistans er nú vistuð í vefslóðinni, svo deild slóð haldi valinni röðun. Litir á merkjaflögum í eyðublöðum og merkjastjórnun stjórnborðsins, og á viðburðasíðunni, fylgja nú þemanu í stað hvíts litar, og bakendinn sannreynir og hreinsar tvítekin merki þegar viðburðir eru búnir til."
+            },
             "v1_19_1": {
                 "title": "Bæta við borða fyrir jóladagataæ",
                 "description": "Stór og smár borði fyrir jóladagatal."
