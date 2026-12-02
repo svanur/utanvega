@@ -5,6 +5,7 @@ import {
   DialogTitle, DialogContent, DialogActions, CircularProgress, InputAdornment,
   Tooltip,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import AddIcon from '@mui/icons-material/Add';
@@ -32,6 +33,7 @@ interface TagManagementProps {
 }
 
 function TagManagementInner({ onNotify }: TagManagementProps) {
+  const theme = useTheme();
   const { tags, loading, refresh } = useTags();
   const [editTag, setEditTag] = useState<{ id?: string; name: string; nameEn?: string; color: string | null; slug?: string } | null>(null);
   const [slugUnlocked, setSlugUnlocked] = useState(false);
@@ -168,7 +170,7 @@ function TagManagementInner({ onNotify }: TagManagementProps) {
                 <TableCell>
                   <Chip
                     label={tag.name}
-                    sx={{ backgroundColor: tag.color || undefined, color: tag.color ? '#fff' : undefined }}
+                    sx={{ backgroundColor: tag.color || undefined, color: tag.color ? theme.palette.getContrastText(tag.color) : undefined }}
                     variant={tag.color ? 'filled' : 'outlined'}
                   />
                 </TableCell>
@@ -264,7 +266,7 @@ function TagManagementInner({ onNotify }: TagManagementProps) {
               <Box sx={{ mt: 0.5 }}>
                 <Chip
                   label={editTag.name}
-                  sx={{ backgroundColor: editTag.color || undefined, color: editTag.color ? '#fff' : undefined }}
+                  sx={{ backgroundColor: editTag.color || undefined, color: editTag.color ? theme.palette.getContrastText(editTag.color) : undefined }}
                   variant={editTag.color ? 'filled' : 'outlined'}
                 />
               </Box>
