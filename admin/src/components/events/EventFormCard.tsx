@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
+  alpha,
   Autocomplete,
   Box,
   Button,
@@ -22,6 +23,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs from 'dayjs';
@@ -256,6 +258,7 @@ function TrailStartPicker({ trails, onPick }: { trails: Trail[]; onPick: (lat: n
 
 
 function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNotify, onUpdateEvent }: EventFormCardProps) {
+  const theme = useTheme();
   const eventStatusHelperId = useId();
   const { tags: allTags } = useTags();
   const [form, setForm] = useState<EventFormState>(() => buildForm(event, allTags));
@@ -745,8 +748,9 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
             const { key, ...rest } = getTagProps({ index });
             return (
               <Chip key={key} label={tag.name} {...rest}
-                sx={{ backgroundColor: tag.color || undefined, color: tag.color ? '#fff' : undefined,
-                  '& .MuiChip-deleteIcon': { color: tag.color ? 'rgba(255,255,255,0.7)' : undefined } }}
+                sx={{ backgroundColor: tag.color || undefined,
+                  color: tag.color ? theme.palette.getContrastText(tag.color) : undefined,
+                  '& .MuiChip-deleteIcon': { color: tag.color ? alpha(theme.palette.getContrastText(tag.color), 0.7) : undefined } }}
                 variant={tag.color ? 'filled' : 'outlined'} />
             );
           })}
