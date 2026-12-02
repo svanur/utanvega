@@ -384,6 +384,30 @@ describe('RacesPage tag filter (#1951)', () => {
             expect(screen.getByText('1 filter active')).not.toBeNull();
         });
     });
+
+    // #1998: availableTags used to be derived from the raw, unfiltered `events` array, so a tag
+    // carried only by a Hidden/Unlisted event still rendered as a clickable chip — selecting it
+    // then filtered the visible list to zero results with no indication why, since the chip's own
+    // event never shows up in that list. The fix sources availableTags from the same
+    // Hidden/Unlisted-excluding `visible` array as filterOptions/pillMeta/filtered.
+    it('does not render a filter chip for a tag that exists only on a Hidden event', async () => {
+        const hiddenTaggedEvent = makeEvent({
+            id: 'event-hidden-tagged', slug: 'hidden-tagged-run', name: 'Hidden Tagged Run',
+            status: 'Hidden', daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+            tags: [{ name: 'Leyniflokkur', nameEn: 'Secret tag', slug: 'leyniflokkur', color: null }],
+        });
+        mockEvents.current = [hiddenTaggedEvent, untaggedEvent];
+        renderRacesPage('/events');
+
+        await waitFor(() => {
+            expect(screen.getByText('Untagged Run')).not.toBeNull();
+        });
+        // The event carrying the tag is Hidden and correctly never renders; the regression this
+        // guards against is the tag's own chip rendering anyway, so check the chip label itself
+        // rather than relying on the (expected either way) absence of the event's name.
+        expect(screen.queryByText('Secret tag')).toBeNull();
+        expect(screen.queryByText('Leyniflokkur')).toBeNull();
+    });
 });
 
 // #1989: "Open for registration" advanced-filter checkbox — mirrors the tag filter's test
