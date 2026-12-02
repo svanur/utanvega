@@ -105,6 +105,16 @@ const EventMapView = lazy(() => import('../components/EventMapView'));
 import type { SortField, SortDir } from '../components/EventTableView';
 import { sortOptionToTableSort, tableSortToSortOption, type EventSortOption } from '../utils/eventSort';
 
+// #2001: Record<SortField, true> forces a compile error here if EventTableView's SortField union
+// ever gains or loses a member without this object being updated in lockstep — TS rejects both a
+// missing key and an excess one against a Record<SortField, true> type. VALID_SORT_FIELDS (used
+// below to validate the `?sort=` URL param) is derived from this object's keys rather than
+// hand-copied from the union, so the two can no longer drift apart silently.
+const SORT_FIELD_MEMBERSHIP: Record<SortField, true> = {
+    name: true, daysUntil: true, nextEditionDate: true, locationName: true, activityType: true, type: true, distance: true,
+};
+const VALID_SORT_FIELDS: SortField[] = Object.keys(SORT_FIELD_MEMBERSHIP) as SortField[];
+
 type ViewMode = 'list' | 'map' | 'table';
 
 // #1487: selectable filter pills in the filter panel need a >=44x44px touch target (iOS/Android
@@ -356,9 +366,8 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         const VALID_BUCKETS: RaceDistanceBucket[] = ['<10', '10-21', '21-42', '42-100', '100+'];
         // #1953: `sort` is a raw EventTableView SortField name (table-field vocabulary — see
         // eventSort.ts), not one of the list-view dropdown's 3 named options; `dir` defaults to
-        // 'asc' when absent/invalid. VALID_SORT_FIELDS must stay in sync with EventTableView's own
-        // SortField union.
-        const VALID_SORT_FIELDS: SortField[] = ['name', 'daysUntil', 'nextEditionDate', 'locationName', 'activityType', 'type', 'distance'];
+        // 'asc' when absent/invalid. VALID_SORT_FIELDS (module-level, #2001) is compile-checked
+        // against EventTableView's own SortField union rather than hand-copied.
         const sortParam = searchParams.get('sort');
         const dirParam = searchParams.get('dir');
 

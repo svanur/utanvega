@@ -29,11 +29,16 @@ export function tableSortToSortOption(field: SortField, dir: SortDir): SortOptio
     return null; // table-only fields, and overlapping fields/directions with no named token
 }
 
-// Every SortField value — used to recognize a raw table-column name in the `sort` URL param
-// (as opposed to one of the six legacy SortOption tokens below) before trusting it.
-export const TABLE_SORT_FIELDS: readonly SortField[] = [
-    'name', 'length', 'elevationGain', 'elevationLoss', 'difficulty', 'activityType', 'distance', 'location', 'duration', 'popularity',
-];
+// #2001: Record<SortField, true> forces a compile error here if TrailTableView's SortField union
+// ever gains or loses a member without this object being updated in lockstep — TS rejects both a
+// missing key and an excess one against a Record<SortField, true> type. TABLE_SORT_FIELDS (used to
+// recognize a raw table-column name in the `sort` URL param, as opposed to one of the six legacy
+// SortOption tokens below) is derived from this object's keys rather than hand-copied from the
+// union, so the two can no longer drift apart silently.
+const SORT_FIELD_MEMBERSHIP: Record<SortField, true> = {
+    name: true, length: true, elevationGain: true, elevationLoss: true, difficulty: true, activityType: true, distance: true, location: true, duration: true, popularity: true,
+};
+export const TABLE_SORT_FIELDS: readonly SortField[] = Object.keys(SORT_FIELD_MEMBERSHIP) as SortField[];
 
 export function isTableSortField(value: string): value is SortField {
     return (TABLE_SORT_FIELDS as readonly string[]).includes(value);
