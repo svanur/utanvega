@@ -23,6 +23,7 @@ import type {
   RegistrationStatus,
 } from '../hooks/useEvents';
 import type { Trail } from '../hooks/useTrails';
+import type { TagDto } from '../hooks/useTags';
 
 // #953 round 2: round 1's fix (PR #961) seeded RacesStep's "Added this session" list by reading
 // useEventDetail's reactive `detail` value directly. That query has a 30s staleTime
@@ -186,6 +187,11 @@ let pendingEventDetailResolve: ((value: EventDetailDto) => void) | null = null;
 // that path at all. Left false, every other describe block below gets the real hook back
 // unchanged.
 let rejectNextEventDetailRefetch = false;
+// #1995: tags offered by EventDetailsStep's own Tags Autocomplete (backed by useTags(), same as
+// EventFormCard.tsx), and the body of the most recent POST /api/v1/admin/events call — read fresh
+// per test rather than snapshotted, same reasoning as currentRaces/mockTrails above.
+let mockTags: TagDto[] = [];
+let capturedCreateEventBody: Record<string, unknown> | null = null;
 
 vi.mock('../hooks/useEvents', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../hooks/useEvents')>();
@@ -204,7 +210,12 @@ vi.mock('../hooks/useEvents', async (importOriginal) => {
 
 vi.mock('../hooks/api', () => ({
   apiFetch: vi.fn((endpoint: string, options?: { method?: string; body?: string }) => {
+    if (options?.method === 'POST' && endpoint === '/api/v1/admin/events') {
+      capturedCreateEventBody = JSON.parse(options.body ?? '{}') as Record<string, unknown>;
+      return Promise.resolve({ id: 'event-1', slug: EVENT_SLUG });
+    }
     if (endpoint === '/api/v1/admin/events') return Promise.resolve([]);
+    if (endpoint === '/api/v1/admin/tags') return Promise.resolve(mockTags);
     if (endpoint.startsWith('/api/v1/admin/trails')) return Promise.resolve(mockTrails);
     if (endpoint === `/api/v1/admin/events/${EVENT_SLUG}`) {
       eventDetailFetches += 1;
@@ -853,10 +864,11 @@ interface HarnessEventForm {
   type: EventType;
   activityType: ActivityType;
   status: EventStatus;
+  tags: TagDto[];
 }
 
 function emptyHarnessEventForm(): HarnessEventForm {
-  return { name: '', nameEn: '', slug: '', type: 'Race', activityType: 'TrailRunning', status: 'Hidden' };
+  return { name: '', nameEn: '', slug: '', type: 'Race', activityType: 'TrailRunning', status: 'Hidden', tags: [] };
 }
 
 // Owns form/setForm itself, same reasoning as EditionDetailsStepHarness above — EventDetailsStep's
@@ -923,5 +935,86 @@ describe('EventDetailsStep — Type/Activity/Status Selects are reachable via ge
 
     chooseMenuOption(getStatusCombobox(), 'Active');
     expect(getStatusCombobox().textContent).toBe('Active');
+  });
+});
+
+// #1995: Step 1's own Tags Autocomplete (backed by useTags(), same as EventFormCard.tsx's own
+// update-path Tags section) — these cover the create-time path that #1950/PR #1994 left out:
+// EventDetailsStep's createEvent({...}) call never sent tagIds, so a newly created event always
+// started with zero tags regardless of what was selected in this step. The open/choose helpers
+// below mirror EventFormCard.test.tsx's openTagsDropdown/chooseTagOption exactly (same Autocomplete
+// component, same jsdom quirks it documents).
+const WIZARD_TAGS: TagDto[] = [
+  { id: 'tag-1', name: 'Mountain', nameEn: null, slug: 'mountain', color: '#ff0000', trailCount: 0 },
+  { id: 'tag-2', name: 'Night', nameEn: null, slug: 'night', color: '#0000ff', trailCount: 0 },
+];
+
+// getByRole('combobox', ...) rather than getByLabelText('Tags') — once the listbox is open its
+// own <ul> also carries aria-labelledby pointing at the same "Tags" label (same as the input), so
+// getByLabelText('Tags') is ambiguous for the whole time the dropdown stays open, which it does
+// here across two back-to-back chooseTagOption calls (disableCloseOnSelect).
+function getTagsInput() {
+  return screen.getByRole('combobox', { name: 'Tags' }) as HTMLInputElement;
+}
+
+async function openTagsDropdown() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (getTagsInput().getAttribute('aria-expanded') !== 'true') {
+      fireEvent.mouseDown(getTagsInput());
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (screen.queryByRole('listbox')) return;
+  }
+  throw new Error('Tags dropdown never opened with its options loaded');
+}
+
+async function chooseTagOption(optionText: string) {
+  await openTagsDropdown();
+  const listbox = screen.getByRole('listbox');
+  fireEvent.click(within(listbox).getByText(optionText));
+}
+
+function getCreateEventButton() {
+  return screen.getByRole('button', { name: 'Create Event' }) as HTMLButtonElement;
+}
+
+describe('EventDetailsStep — Tags Autocomplete at creation time (#1995)', () => {
+  afterEach(() => {
+    cleanup();
+    mockTags = [];
+    capturedCreateEventBody = null;
+  });
+
+  it('selecting tags before Create results in createEvent sending a matching tagIds', async () => {
+    mockTags = WIZARD_TAGS;
+    renderEventDetailsStep();
+
+    await waitFor(() => expect(getTagsInput()).not.toBeNull());
+    // exact: false — the Name label's accessible text includes MUI's required-field asterisk
+    // span ("Name *"), not just "Name".
+    fireEvent.change(screen.getByLabelText('Name', { exact: false }), { target: { value: 'Test Race' } });
+
+    await chooseTagOption('Mountain');
+    await chooseTagOption('Night');
+
+    fireEvent.click(getCreateEventButton());
+
+    await waitFor(() => expect(capturedCreateEventBody).not.toBeNull());
+    const tagIds = capturedCreateEventBody!.tagIds as string[];
+    expect(tagIds).toEqual(expect.arrayContaining(['tag-1', 'tag-2']));
+    expect(tagIds).toHaveLength(2);
+  });
+
+  it('creating with no tags selected sends an empty tagIds array, not an error', async () => {
+    mockTags = WIZARD_TAGS;
+    renderEventDetailsStep();
+
+    await waitFor(() => expect(getTagsInput()).not.toBeNull());
+    fireEvent.change(screen.getByLabelText('Name', { exact: false }), { target: { value: 'Test Race 2' } });
+
+    fireEvent.click(getCreateEventButton());
+
+    await waitFor(() => expect(capturedCreateEventBody).not.toBeNull());
+    expect(capturedCreateEventBody!.tagIds).toEqual([]);
   });
 });
