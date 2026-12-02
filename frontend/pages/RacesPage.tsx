@@ -491,9 +491,13 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
 
     // #1951: client-derived from the already-loaded events' own `tags` field — mirrors
     // TrailList.tsx's availableTags memo, no separate tags endpoint.
+    // #1998: built from `visible` (Hidden/Unlisted excluded), same predicate as filterOptions/
+    // pillMeta/filtered below — otherwise a tag only on a Hidden/Unlisted event renders as a chip
+    // that dead-ends the visible list to zero results when selected.
     const availableTags = useMemo(() => {
+        const visible = events.filter(e => e.status !== 'Hidden' && e.status !== 'Unlisted');
         const tagMap = new Map<string, { name: string; nameEn: string | null; slug: string; color: string | null }>();
-        events.forEach(e => e.tags?.forEach(tag => {
+        visible.forEach(e => e.tags?.forEach(tag => {
             if (!tagMap.has(tag.slug)) tagMap.set(tag.slug, tag);
         }));
         return Array.from(tagMap.values()).sort((a, b) => (loc(a.name, a.nameEn) ?? a.name).localeCompare(loc(b.name, b.nameEn) ?? b.name));
