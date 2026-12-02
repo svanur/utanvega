@@ -1656,6 +1656,7 @@
             "weekendOnly": "Weekend only",
             "favoritesOnly": "Show favorites only",
             "confirmedDateOnly": "Confirmed date only",
+            "openForRegistration": "Open for registration",
             "reset": "Reset filters",
             "noResults": "No events match the selected filters",
             "activeCount_one": "{{count}} filter active",

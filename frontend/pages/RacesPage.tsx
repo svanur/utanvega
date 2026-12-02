@@ -149,6 +149,7 @@ const DEFAULT_FILTERS: EventFilters = {
     favoritesOnly: false,
     distanceBuckets: [],
     confirmedDateOnly: false,
+    openForRegistrationOnly: false,
     selectedTags: [],
 };
 
@@ -382,6 +383,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             mountainRaceOnly: searchParams.get('mountain') === 'true',
             favoritesOnly: searchParams.get('favorites') === 'true',
             confirmedDateOnly: searchParams.get('confirmed') === 'true',
+            openForRegistrationOnly: searchParams.get('openReg') === 'true',
             selectedTags: tags ? tags.split(',') : [],
         };
 
@@ -435,6 +437,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('mountain', filters.mountainRaceOnly ? 'true' : null);
         set('favorites', filters.favoritesOnly ? 'true' : null);
         set('confirmed', filters.confirmedDateOnly ? 'true' : null);
+        set('openReg', filters.openForRegistrationOnly ? 'true' : null);
         set('tags', filters.selectedTags.length ? filters.selectedTags.join(',') : null);
         // #1953: skip the default (daysUntil/asc) to keep the URL clean, same as every other field
         // above — written as the raw SortField name, not a dropdown option (see eventSort.ts).
@@ -468,6 +471,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         (filters.mountainRaceOnly ? 1 : 0) +
         (filters.favoritesOnly ? 1 : 0) +
         (filters.confirmedDateOnly ? 1 : 0) +
+        (filters.openForRegistrationOnly ? 1 : 0) +
         filters.distanceBuckets.length +
         filters.selectedTags.length,
     [filters]);
@@ -555,6 +559,10 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
 
         if (filters.confirmedDateOnly) {
             lines.push({ label: t('races.filters.confirmedDateOnly'), value: '✓' });
+        }
+
+        if (filters.openForRegistrationOnly) {
+            lines.push({ label: t('races.filters.openForRegistration'), value: '✓' });
         }
 
         if (filters.distanceBuckets.length > 0) {
@@ -1132,7 +1140,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                             </Box>
                         )}
 
-                        {/* Checkboxes: Favorites · Weekend · Mountain race · Confirmed date only */}
+                        {/* Checkboxes: Favorites · Weekend · Mountain race · Confirmed date only · Open for registration */}
                         <Box sx={{ mb: 1.5 }}>
                             <Stack direction="row" flexWrap="wrap" sx={{ gap: 0, mx: -1 }}>
                                 <FormControlLabel
@@ -1180,6 +1188,17 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                         />
                                     }
                                     label={<Typography variant="body2">{t('races.filters.confirmedDateOnly')}</Typography>}
+                                />
+                                <FormControlLabel
+                                    sx={{ mx: 1 }}
+                                    control={
+                                        <Checkbox
+                                            size="small"
+                                            checked={filters.openForRegistrationOnly}
+                                            onChange={e => setFilters(f => ({ ...f, openForRegistrationOnly: e.target.checked }))}
+                                        />
+                                    }
+                                    label={<Typography variant="body2">{t('races.filters.openForRegistration')}</Typography>}
                                 />
                             </Stack>
                         </Box>

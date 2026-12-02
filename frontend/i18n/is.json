@@ -1656,6 +1656,7 @@
             "weekendOnly": "Aðeins um helgar",
             "favoritesOnly": "Sýna eingöngu eftirlæti",
             "confirmedDateOnly": "Aðeins staðfestar dagsetningar",
+            "openForRegistration": "Opið fyrir skráningu",
             "reset": "Hreinsa síur",
             "noResults": "Engir viðburðir passa við valdar síur",
             "activeCount_one": "{{count}} sía virk",
