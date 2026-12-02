@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Utanvega.Backend.Application.Caching;
@@ -106,12 +107,21 @@ public class UpdateEventCommandHandler : IRequestHandler<UpdateEventCommand, boo
 
             // Add new tags
             var existingTagIds = currentTags.Select(t => t.TagId).ToHashSet();
-            foreach (var tagId in requestedTagIds)
+            var newTagIds = requestedTagIds.Where(id => !existingTagIds.Contains(id)).ToList();
+            if (newTagIds.Count > 0)
             {
-                if (!existingTagIds.Contains(tagId))
-                {
-                    _context.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
-                }
+                var realTagIds = await _context.Tags.AsNoTracking()
+                    .Where(t => newTagIds.Contains(t.Id))
+                    .Select(t => t.Id)
+                    .ToListAsync(cancellationToken);
+                var missingTagIds = newTagIds.Except(realTagIds).ToList();
+                if (missingTagIds.Count > 0)
+                    throw new ValidationException($"Unknown TagIds: {string.Join(", ", missingTagIds)}.");
+            }
+
+            foreach (var tagId in newTagIds)
+            {
+                _context.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
             }
         }
 

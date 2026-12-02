@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -90,7 +91,17 @@ public class CreateEventCommandHandler : IRequestHandler<CreateEventCommand, (Gu
 
         if (request.TagIds != null)
         {
-            foreach (var tagId in request.TagIds.ToHashSet())
+            var requestedTagIds = request.TagIds.ToHashSet();
+
+            var existingTagIds = await _context.Tags.AsNoTracking()
+                .Where(t => requestedTagIds.Contains(t.Id))
+                .Select(t => t.Id)
+                .ToListAsync(cancellationToken);
+            var missingTagIds = requestedTagIds.Except(existingTagIds).ToList();
+            if (missingTagIds.Count > 0)
+                throw new ValidationException($"Unknown TagIds: {string.Join(", ", missingTagIds)}.");
+
+            foreach (var tagId in requestedTagIds)
             {
                 _context.EventTags.Add(new EventTag { EventId = ev.Id, TagId = tagId });
             }
