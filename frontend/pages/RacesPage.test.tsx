@@ -74,6 +74,13 @@ vi.mock('../hooks/useFavoriteEvents', () => ({
 vi.mock('../hooks/useIcelandicHolidays', () => ({
     useIcelandicHolidays: () => ({ getHolidays: () => [], isHoliday: () => false }),
 }));
+// #2015: RacesPage now calls useLocationTree() for the location filter's tree-derived options —
+// mocked to an empty tree (same precedent as TrailList.test.tsx/TrailList.sortSync.test.tsx) so
+// this file's hydration/sync tests, which don't exercise the location filter, don't also make a
+// real network call against /api/v1/locations/tree.
+vi.mock('../hooks/useLocations', () => ({
+    useLocationTree: () => ({ tree: [] }),
+}));
 
 // #1235 test 2 (no ping-pong): react-router-dom's real useSearchParams is kept (the hydration/sync
 // effects under test must actually run against it), but its setter is wrapped so the test can
