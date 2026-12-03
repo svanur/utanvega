@@ -61,8 +61,14 @@ export function useLocations(enabled = true) {
     };
 }
 
+// #2018: a fresh `[]` literal as the inline default gives `tree` a new array identity on every
+// render while the query is pending/undefined, which breaks `Object.is` comparisons in effect
+// dependencies (RacesPage.tsx had to add manual content-equality guards around this exact
+// instability). A module-level constant keeps the fallback reference stable across renders.
+const EMPTY_TREE: LocationTreeNode[] = [];
+
 export function useLocationTree() {
-    const { data: tree = [], isPending, error: queryError } = useQuery<LocationTreeNode[]>({
+    const { data: tree = EMPTY_TREE, isPending, error: queryError } = useQuery<LocationTreeNode[]>({
         queryKey: ['location-tree'],
         queryFn: () => fetch(`${API_URL}/api/v1/locations/tree`)
             .then(res => {
