@@ -1050,9 +1050,21 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
 
                         {/* Location — #2015: tree-derived, depth-indented options; a parent selection
                             expands to itself + descendants via handleLocationSelect, matching
-                            TrailList.tsx's location filter. */}
-                        {locationMenuItems.length > 0 && (
-                            <Box sx={{ mb: 1.5 }}>
+                            TrailList.tsx's location filter.
+                            #2019: the control renders unconditionally now (it used to be gated on
+                            locationMenuItems.length > 0, which left it absent from the DOM — not just
+                            disabled — until the tree resolved). A disabled TextField shell fills the
+                            same slot while the tree loads, so the panel's height doesn't jump once it
+                            resolves. */}
+                        <Box sx={{ mb: 1.5 }}>
+                            {locationTreeLoading ? (
+                                <TextField
+                                    size="small"
+                                    disabled
+                                    label={t('trail.location')}
+                                    placeholder={t('races.filters.allLocations', 'All locations')}
+                                />
+                            ) : (
                                 <Autocomplete
                                     multiple
                                     size="small"
@@ -1076,8 +1088,8 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                         ))
                                     }
                                 />
-                            </Box>
-                        )}
+                            )}
+                        </Box>
 
                         {/* Activity type */}
                         {filterOptions.activityTypes.length > 0 && (

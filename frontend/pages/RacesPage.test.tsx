@@ -333,6 +333,48 @@ describe('RacesPage location filter survives the tree-loading transition (#2017 
     });
 });
 
+// #2019: the Location filter used to be gated on `locationMenuItems.length > 0`, so it was absent
+// from the DOM entirely (not just disabled) until the tree resolved — opening the advanced-filters
+// panel on a cold cache showed no Location control at all. The fix renders the control's slot
+// unconditionally: a disabled TextField shell while `locationTreeLoading` is true, swapped for the
+// real interactive Autocomplete once it resolves.
+describe('RacesPage location filter renders a disabled placeholder while the tree loads (#2019)', () => {
+    it('shows a disabled Location field (not an absent one) before the tree resolves, then an enabled Autocomplete after', async () => {
+        mockEvents.current = [];
+        mockLocationTree.current = { tree: [], loading: true };
+
+        const { rerenderSame } = renderRacesPage('/events');
+
+        // Open the advanced-filters panel — the Location control only renders inside it.
+        fireEvent.click(screen.getByText('filters').closest('button')!);
+
+        // Present and disabled, not absent — this is the regression: querying for the field must
+        // find something, and that something must be non-interactive while the tree is cold.
+        const loadingField = await screen.findByLabelText('Location') as HTMLInputElement;
+        expect(loadingField.disabled).toBe(true);
+        // The disabled placeholder is a plain TextField, not the Autocomplete — no
+        // MuiAutocomplete-rooted control yet, so a user can't open a dropdown that has nothing
+        // loaded into it. (The page's sort Select also renders a role="combobox" node elsewhere,
+        // so asserting on that role directly would be a false negative here.)
+        expect(document.querySelector('.MuiAutocomplete-root')).toBeNull();
+
+        // Tree resolves with real data.
+        const akureyriNode: LocationTreeNode = {
+            id: 'loc-akureyri', name: 'Akureyri', nameEn: null, slug: 'akureyri', type: 'Town',
+            trailsCount: 0, totalTrailsCount: 0, children: [],
+        };
+        act(() => { mockLocationTree.current = { tree: [akureyriNode], loading: false }; });
+        act(() => { rerenderSame(); });
+
+        await waitFor(() => {
+            const resolvedField = screen.getByLabelText('Location') as HTMLInputElement;
+            expect(resolvedField.disabled).toBe(false);
+        });
+        // Now the real Autocomplete is in place.
+        expect(document.querySelector('.MuiAutocomplete-root')).not.toBeNull();
+    });
+});
+
 // #1514: the `months` URL param used to serialize filters.months' internal 0-indexed
 // (Date.getMonth()) values verbatim, so a shareable URL read e.g. `months=11` for December —
 // leaking a JS convention into a human-facing URL. The fix converts only at the URL boundary
