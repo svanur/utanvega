@@ -1258,3 +1258,131 @@ describe('RacesPage event cards render as real anchors, not div-only onClick (#1
         expect(link).not.toBeNull();
     });
 });
+
+// #2020: PR #2017 (#2015) added handleLocationSelect, resetAllFilters, and the `locations`
+// URL round-trip, but only the predicate layer they feed into (applyFilters' location branch) got
+// unit coverage, in eventFilters.test.ts — see that file's "applyFilters — location filter" block,
+// which this mirrors via a 3-level tree (region -> town -> village) to prove the expansion isn't
+// just one level deep. None of these behaviors have a dedicated element to assert on directly
+// (handleLocationSelect/resetAllFilters aren't exported, and filters.locations isn't rendered
+// anywhere) — every test below observes them through their effect on the rendered event list and/or
+// the `locations` URL param instead, same indirection RacesPage.test.tsx already uses throughout.
+describe('RacesPage location filter: select/reset/URL round-trip (#2020)', () => {
+    // village (leaf) -> town -> region: handleLocationSelect's descendantSlugs map is built
+    // recursively (RacesPage.tsx's flatten()), so a 2-level-deep grandchild is the minimum tree
+    // shape that can tell "every descendant" apart from "just the clicked item's direct children".
+    const villageNode: LocationTreeNode = {
+        id: 'loc-village', name: 'Siglufjordur', nameEn: null, slug: 'siglufjordur', type: 'Village',
+        trailsCount: 0, totalTrailsCount: 0, children: [],
+    };
+    const townNode: LocationTreeNode = {
+        id: 'loc-town', name: 'Akureyri', nameEn: null, slug: 'akureyri', type: 'Town',
+        trailsCount: 0, totalTrailsCount: 0, children: [villageNode],
+    };
+    const regionNode: LocationTreeNode = {
+        id: 'loc-region', name: 'North Region', nameEn: null, slug: 'north-region', type: 'Region',
+        trailsCount: 0, totalTrailsCount: 0, children: [townNode],
+    };
+
+    const regionEvent = makeEvent({
+        id: 'event-region', slug: 'region-run', name: 'Region Run',
+        locationSlug: 'north-region', daysUntil: 10, displayDate: '2026-11-15', nextEditionDate: '2026-11-15',
+    });
+    const townEvent = makeEvent({
+        id: 'event-town', slug: 'town-run', name: 'Town Run',
+        locationSlug: 'akureyri', daysUntil: 11, displayDate: '2026-11-16', nextEditionDate: '2026-11-16',
+    });
+    const villageEvent = makeEvent({
+        id: 'event-village', slug: 'village-run', name: 'Village Run',
+        locationSlug: 'siglufjordur', daysUntil: 12, displayDate: '2026-11-17', nextEditionDate: '2026-11-17',
+    });
+    const elsewhereEvent = makeEvent({
+        id: 'event-elsewhere', slug: 'elsewhere-run', name: 'Elsewhere Run',
+        locationSlug: 'reykjavik', daysUntil: 13, displayDate: '2026-11-18', nextEditionDate: '2026-11-18',
+    });
+
+    // Shared by every test below: opens the Advanced Filters panel (the Location Autocomplete only
+    // renders inside it), finds its input, and selects the given option by its rendered label text.
+    async function selectLocation(label: string) {
+        fireEvent.click(screen.getByText('filters').closest('button')!);
+        const input = await screen.findByLabelText('Location') as HTMLInputElement;
+        fireEvent.mouseDown(input);
+        fireEvent.click(await screen.findByText(label));
+    }
+
+    it('handleLocationSelect: selecting a parent location matches that parent plus every descendant slug from the tree, not just its direct child', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+        renderRacesPage('/events');
+
+        await selectLocation('North Region');
+
+        // Region (clicked), its direct child (Akureyri/town), and its grandchild (Siglufjordur/
+        // village) must all match — proving the expansion walked two levels deep, not one.
+        await waitFor(() => {
+            expect(screen.getByText('Region Run')).not.toBeNull();
+            expect(screen.getByText('Town Run')).not.toBeNull();
+            expect(screen.getByText('Village Run')).not.toBeNull();
+        });
+        // An event in an unrelated location must still be excluded.
+        expect(screen.queryByText('Elsewhere Run')).toBeNull();
+    });
+
+    it('resetAllFilters: clears the location filter back to no-selection, and the Location Autocomplete shows no selection afterward', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+        renderRacesPage('/events');
+
+        await selectLocation('North Region');
+        await waitFor(() => expect(screen.queryByText('Elsewhere Run')).toBeNull());
+        // The selected location renders as a removable Chip while active.
+        expect(screen.getByText('North Region')).not.toBeNull();
+
+        fireEvent.click(screen.getByTitle('Reset filters'));
+
+        // Every event is back, including the previously-excluded one — the location filter (and
+        // every other filter resetAllFilters touches) is fully cleared.
+        await waitFor(() => {
+            expect(screen.getByText('Elsewhere Run')).not.toBeNull();
+        });
+        // The Autocomplete's own value (its Chip tag) is gone, not just the in-memory filter —
+        // this is the bug #2015's comment at RacesPage.tsx:403-409 describes resetAllFilters as
+        // fixing (a prior setFilters(DEFAULT_FILTERS)-only reset left the dropdown showing a stale
+        // selection). The dropdown is closed at this point, so 'North Region' can only still be in
+        // the DOM as the Chip, not as a popper option.
+        expect(screen.queryByText('North Region')).toBeNull();
+    });
+
+    it('writes only the top-level slug to the `locations` URL param after a parent selection, not the expanded descendant set', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+        const { searchRef } = renderRacesPage('/events');
+
+        await selectLocation('North Region');
+        await waitFor(() => expect(screen.queryByText('Elsewhere Run')).toBeNull());
+
+        await waitFor(() => expect(searchRef.current).toContain('locations=north-region'));
+        // filters.locations (used only for in-memory matching) holds the expanded self+descendants
+        // set — the URL must carry just the user's own top-level pick, per selectedLocationItems.
+        expect(searchRef.current).not.toContain('akureyri');
+        expect(searchRef.current).not.toContain('siglufjordur');
+    });
+
+    it('a fresh load with a `locations` URL param produces the same filtered event list as the equivalent manual selection', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+
+        // Mirrors the restore effect's expansion (RacesPage.tsx:432-530) against the same tree and
+        // events the select-handler test above used — a shared link for the parent's top-level
+        // slug alone must restore to exactly the same self+descendants match set the handler
+        // produces live, not a narrower or wider one.
+        renderRacesPage('/events?locations=north-region');
+
+        await waitFor(() => {
+            expect(screen.getByText('Region Run')).not.toBeNull();
+            expect(screen.getByText('Town Run')).not.toBeNull();
+            expect(screen.getByText('Village Run')).not.toBeNull();
+        });
+        expect(screen.queryByText('Elsewhere Run')).toBeNull();
+    });
+});
