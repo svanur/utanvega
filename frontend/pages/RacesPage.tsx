@@ -189,7 +189,13 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     const { getHolidays } = useIcelandicHolidays();
     const { favoriteEvents, toggleFavoriteEvent, isFavoriteEvent } = useFavoriteEvents();
     const { events, loading, error, refresh } = useEvents();
-    const { tree: locationTree } = useLocationTree();
+    // #2017 round 2: `loading` is a plain boolean (react-query's isPending) — stable across
+    // renders unlike `tree` itself, which defaults to a fresh `[]` literal on every render while
+    // pending. Used below as the dependency that gates the hydration/write effects instead of the
+    // locationMenuItems/descendantSlugs objects derived from `tree`, which would force those
+    // effects to re-run on every render while the fetch is in flight (confirmed: this froze the
+    // test suite — see the effects below for the full explanation).
+    const { tree: locationTree, loading: locationTreeLoading } = useLocationTree();
     const queryClient = useQueryClient();
     const prefetchEvent = useCallback((slug: string) => {
         queryClient.prefetchQuery({
@@ -501,11 +507,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSortField('daysUntil');
             setSortDir('asc');
         }
-    // #2015: locationMenuItems/descendantSlugs are added so that once useLocationTree's fetch
-    // resolves (they start as [] / empty map before that), this effect re-runs against the same
-    // unchanged searchParams and corrects selectedLocationItems/filters.locations from a `locations`
-    // URL param that arrived before the tree did.
-    }, [searchParams, locationMenuItems, descendantSlugs]);
+    // #2015/#2017 round 2: locationTreeLoading (a stable boolean) is the dependency, not
+    // locationMenuItems/descendantSlugs themselves — those are read inside the effect body but
+    // deliberately left off this list. useLocationTree's `tree` defaults to a fresh `[]` literal
+    // on every render while its fetch is pending, so locationMenuItems/descendantSlugs (derived
+    // from `tree`) get a new-but-equal reference on every render until it resolves; listing them
+    // here would make React treat every render as "a dependency changed" and re-run this effect
+    // every time, which in turn calls setSelectedLocationItems/setFilters on every render too —
+    // confirmed empirically to balloon a 15s test run into one that never finished. locationTreeLoading
+    // flips exactly once (true → false) when the fetch settles, which is the one moment this effect
+    // actually needs to re-run to correct a `locations` URL param that arrived before the tree did.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchParams, locationTreeLoading]);
 
     // Sync filters → URL params (skip defaults to keep URL clean)
     useEffect(() => {
@@ -524,7 +537,17 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('months', filters.months.length ? filters.months.map(m => m + 1).join(',') : null);
         // #2015: write only the top-level, user-selected slugs — never the expanded
         // self+descendants set that lives in filters.locations (used for in-memory filtering only).
-        set('locations', selectedLocationItems.length ? selectedLocationItems.map(i => i.slug).join(',') : null);
+        // #2017 round 2: gated on !locationTreeLoading (the fetch has settled at least once) —
+        // selectedLocationItems stays [] until the hydration effect's restoredLocationItems has had
+        // real tree data to match a `locations` param against, so writing unconditionally during
+        // that window would read an empty selection and delete a `locations` param the user never
+        // touched (e.g. another filter's change fires this effect before the tree fetch resolves).
+        // Leaving the param untouched here preserves whatever's already in the URL until hydration
+        // has actually run. Gated on the stable `loading` boolean, not locationMenuItems.length —
+        // see the useLocationTree() call site above and the hydration effect's deps for why.
+        if (!locationTreeLoading) {
+            set('locations', selectedLocationItems.length ? selectedLocationItems.map(i => i.slug).join(',') : null);
+        }
         set('itraAny', filters.itraAny ? 'true' : null);
         set('itraPoints', !filters.itraAny && filters.itraPoints.length ? filters.itraPoints.join(',') : null);
         set('certs', filters.certifications.length ? filters.certifications.join(',') : null);
@@ -552,7 +575,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSearchParams(params, { replace: true });
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [search, filters, includeAllEvents, sortField, sortDir, selectedLocationItems]);
+    }, [search, filters, includeAllEvents, sortField, sortDir, selectedLocationItems, locationTreeLoading]);
 
     // Set urlInitialized after the sync effect so the sync effect skips the first render
     useEffect(() => { urlInitialized.current = true; }, []);

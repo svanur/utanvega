@@ -60,7 +60,7 @@ vi.mock('../hooks/useIcelandicHolidays', () => ({
 // #2015: see RacesPage.test.tsx's identical mock comment — avoids a real network call from the
 // location filter's new useLocationTree() call.
 vi.mock('../hooks/useLocations', () => ({
-    useLocationTree: () => ({ tree: [] }),
+    useLocationTree: () => ({ tree: [], loading: false }),
 }));
 
 // A minimal stand-in for the real EventTableView — exposes the controlled sortField/sortDir props

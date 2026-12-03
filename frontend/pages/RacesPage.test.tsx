@@ -79,7 +79,7 @@ vi.mock('../hooks/useIcelandicHolidays', () => ({
 // this file's hydration/sync tests, which don't exercise the location filter, don't also make a
 // real network call against /api/v1/locations/tree.
 vi.mock('../hooks/useLocations', () => ({
-    useLocationTree: () => ({ tree: [] }),
+    useLocationTree: () => ({ tree: [], loading: false }),
 }));
 
 // #1235 test 2 (no ping-pong): react-router-dom's real useSearchParams is kept (the hydration/sync
