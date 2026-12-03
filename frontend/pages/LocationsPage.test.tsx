@@ -11,7 +11,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useParams, useSearchParams } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -209,6 +209,15 @@ function LocationDetailsRouteStub() {
     return <div data-testid="location-details-stub">{slug}</div>;
 }
 
+// #2028: a lightweight stand-in for /trails, mirroring LocationDetailsRouteStub above — surfaces
+// the full querystring so "View selected" navigation (LocationsPage.tsx's handleViewSelected) is
+// observable as a real route change, including the `locations=slug1,slug2` param TrailList itself
+// parses (TrailList.tsx:440), without mounting the real trail-list page.
+function TrailListRouteStub() {
+    const [params] = useSearchParams();
+    return <div data-testid="trail-list-stub">{params.toString()}</div>;
+}
+
 function renderLocationsPage() {
     const theme = createAppTheme('light');
     return render(
@@ -217,6 +226,7 @@ function renderLocationsPage() {
                 <Routes>
                     <Route path="/" element={<LocationsPage mode="light" onToggleMode={() => {}} />} />
                     <Route path="/locations/:slug" element={<LocationDetailsRouteStub />} />
+                    <Route path="/trails" element={<TrailListRouteStub />} />
                 </Routes>
             </ThemeProvider>
         </MemoryRouter>
@@ -622,5 +632,76 @@ describe('LocationsPage favorite star vs. card navigation (#1809)', () => {
 
         expect(screen.getByTestId('location-details-stub').textContent).toBe('both-loc');
         expect(localStorage.getItem(FAVORITES_KEY)).toBeNull();
+    });
+});
+
+// #2028: the selection checkbox (LocationsPage.tsx, sibling of CardActionArea same as the
+// favorite star above) is a launch pad to /trails, not a display filter — this page's own grid
+// does no filtering based on it. Mirrors the #1809 favorite-vs-navigate pattern for the checkbox,
+// then covers the action bar's render-gate, Clear, and the /trails?locations=... handoff.
+describe('LocationsPage multi-select launch pad to /trails (#2028)', () => {
+    it('renders no selection action bar when nothing is selected', () => {
+        renderLocationsPage();
+
+        expect(screen.queryByText(i18n.t('locations.selectedCount', { count: 1 }))).toBeNull();
+        expect(screen.queryByRole('button', { name: en.locations.viewSelected })).toBeNull();
+    });
+
+    it('clicking a card\'s checkbox toggles selection and does not navigate', () => {
+        renderLocationsPage();
+        const card = cardFor('Both Loc');
+        const checkbox = within(card).getByRole('checkbox', { name: en.locations.selectLocation });
+
+        fireEvent.click(checkbox);
+
+        expect((within(card).getByRole('checkbox', { name: en.locations.deselectLocation }) as HTMLInputElement).checked).toBe(true);
+        expect(screen.getByText(i18n.t('locations.selectedCount', { count: 1 }))).toBeDefined();
+        // No navigation: the detail-route stub never mounted, page-only UI is still on screen.
+        expect(screen.queryByTestId('location-details-stub')).toBeNull();
+        expect(screen.queryByPlaceholderText(en.locations.searchPlaceholder)).not.toBeNull();
+    });
+
+    it('toggling the checkbox does not affect the favorite star, and vice versa', () => {
+        renderLocationsPage();
+        const card = cardFor('Both Loc');
+
+        fireEvent.click(within(card).getByRole('checkbox', { name: en.locations.selectLocation }));
+        expect(within(card).getByRole('button', { name: en.locations.addFavorite })).toBeDefined();
+
+        fireEvent.click(within(card).getByRole('button', { name: en.locations.addFavorite }));
+        expect((within(card).getByRole('checkbox', { name: en.locations.deselectLocation }) as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('search/sort/favorites-only narrowing the visible grid does not drop an already-selected location', () => {
+        renderLocationsPage();
+        const card = cardFor('Both Loc');
+        fireEvent.click(within(card).getByRole('checkbox', { name: en.locations.selectLocation }));
+
+        // Narrow the grid so "Both Loc" itself is no longer rendered as a card at all.
+        fireEvent.change(screen.getByPlaceholderText(en.locations.searchPlaceholder), { target: { value: 'Coords Only' } });
+        expect(() => cardFor('Both Loc')).toThrow();
+
+        // Selection count (component state, independent of the grid) still reflects it.
+        expect(screen.getByText(i18n.t('locations.selectedCount', { count: 1 }))).toBeDefined();
+    });
+
+    it('the Clear control empties the selection without navigating', () => {
+        renderLocationsPage();
+        fireEvent.click(within(cardFor('Both Loc')).getByRole('checkbox', { name: en.locations.selectLocation }));
+
+        fireEvent.click(screen.getByRole('button', { name: en.common.clear }));
+
+        expect(screen.queryByText(i18n.t('locations.selectedCount', { count: 1 }))).toBeNull();
+        expect(screen.queryByTestId('trail-list-stub')).toBeNull();
+    });
+
+    it('"View trails" with 2+ selected locations navigates to /trails?locations=<their slugs>', () => {
+        renderLocationsPage();
+        fireEvent.click(within(cardFor('Coords Only')).getByRole('checkbox', { name: en.locations.selectLocation }));
+        fireEvent.click(within(cardFor('Both Loc')).getByRole('checkbox', { name: en.locations.selectLocation }));
+
+        fireEvent.click(screen.getByRole('button', { name: en.locations.viewSelected }));
+
+        expect(screen.getByTestId('trail-list-stub').textContent).toBe('locations=coords-only%2Cboth-loc');
     });
 });

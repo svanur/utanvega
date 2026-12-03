@@ -20,6 +20,7 @@ import {
     ToggleButton,
     Tooltip,
     Button,
+    Checkbox,
     alpha,
     useTheme
 } from '@mui/material';
@@ -167,6 +168,24 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
     // `id` (to filter children by parentId) and `boundaryGeoJson` (to zoom to its extent) without a
     // second lookup. Cleared by the breadcrumb/back control to return to the full top-level view.
     const [drilldownLocation, setDrilldownLocation] = useState<Location | null>(null);
+    // #2028: a launch pad for /trails, not a display filter — deliberately kept independent of
+    // `filtered` (search/sort/favoritesOnly) and of `baseLocations` (drill-down) so narrowing the
+    // visible grid never drops an already-selected slug. Component state only, not the URL: this
+    // page's selection is not meant to survive a reload, unlike the destination filter it feeds.
+    const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
+
+    const toggleSelected = (slug: string) => {
+        setSelectedSlugs(prev => prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug]);
+    };
+
+    // #2028: hands off to TrailList's own `locations=slug1,slug2` parsing (TrailList.tsx:440) and
+    // its descendant-inclusive OR-across-slugs filter (useTrails.ts:285) — this page does no
+    // filtering of its own, it only builds the URL.
+    const handleViewSelected = () => {
+        const params = new URLSearchParams();
+        params.set('locations', selectedSlugs.join(','));
+        navigate(`/trails?${params.toString()}`);
+    };
 
     const statsMap = useMemo(() => {
         const m: Record<string, LocationStats> = {};
@@ -524,11 +543,44 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                     </Tooltip>
                 </Stack>
 
+                {/* #2028: selection action bar — a launch pad to /trails, not a display filter for
+                    this page's own grid. Renders only once >=1 card is selected (first AC). */}
+                {selectedSlugs.length > 0 && (
+                    <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        justifyContent="space-between"
+                        flexWrap="wrap"
+                        useFlexGap
+                        sx={{
+                            mb: 2,
+                            p: 1.5,
+                            borderRadius: '12px',
+                            bgcolor: alpha(theme.palette.primary.main, 0.08),
+                            border: `1px solid ${theme.palette.primary.main}`,
+                        }}
+                    >
+                        <Typography variant="body2" fontWeight={600}>
+                            {t('locations.selectedCount', { count: selectedSlugs.length })}
+                        </Typography>
+                        <Stack direction="row" spacing={1}>
+                            <Button size="small" onClick={() => setSelectedSlugs([])}>
+                                {t('common.clear')}
+                            </Button>
+                            <Button size="small" variant="contained" onClick={handleViewSelected}>
+                                {t('locations.viewSelected')}
+                            </Button>
+                        </Stack>
+                    </Stack>
+                )}
+
                 {/* Location Cards */}
                 <Grid container spacing={2}>
                     {filtered.map(loc => {
                         const stats = statsMap[loc.slug];
                         const isFavorited = isFavoriteLocation(loc.slug);
+                        const isSelected = selectedSlugs.includes(loc.slug);
                         return (
                             <Grid item xs={12} sm={6} key={loc.id}>
                                 <Card
@@ -557,7 +609,12 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                                     >
                                         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                                             {/* Header */}
-                                            <Stack direction="row" alignItems="center" spacing={1} mb={0.5}>
+                                            {/* #2028: pl:4.5 mirrors the title's own pr:4.5 below —
+                                                reserves room so the icon+title row clears the
+                                                selection checkbox absolutely-positioned over the
+                                                card's top-left corner, same reasoning as pr:4.5
+                                                clearing the favorite star at top-right. */}
+                                            <Stack direction="row" alignItems="center" spacing={1} mb={0.5} sx={{ pl: 4.5 }}>
                                                 <LocationOnIcon color="primary" />
                                                 <Typography variant="h6" fontWeight="bold" sx={{ lineHeight: 1.3, flex: 1, pr: 4.5 }}>
                                                     {localize(loc.name, loc.nameEn) ?? loc.name}
@@ -657,6 +714,29 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                                             </Box>
                                         </CardContent>
                                     </CardActionArea>
+                                    {/* #2028: mirrors the favorite star's absolute-positioning technique
+                                        (sibling of CardActionArea, not a descendant) so toggling
+                                        selection never fires the card's own navigate — placed at the
+                                        opposite corner (top-left) so the two 44x44 targets never
+                                        overlap. */}
+                                    <Tooltip title={isSelected ? t('locations.deselectLocation') : t('locations.selectLocation')}>
+                                        <Checkbox
+                                            checked={isSelected}
+                                            onChange={() => toggleSelected(loc.slug)}
+                                            inputProps={{ 'aria-label': isSelected ? t('locations.deselectLocation') : t('locations.selectLocation') }}
+                                            sx={{
+                                                position: 'absolute',
+                                                top: 8,
+                                                left: 8,
+                                                zIndex: 1,
+                                                bgcolor: 'background.paper',
+                                                borderRadius: '50%',
+                                                '&:hover': { bgcolor: 'action.hover' },
+                                                width: 44,
+                                                height: 44,
+                                            }}
+                                        />
+                                    </Tooltip>
                                     <Tooltip title={isFavorited ? t('locations.removeFavorite') : t('locations.addFavorite')}>
                                         <IconButton
                                             onClick={() => toggleFavoriteLocation(loc.slug)}
