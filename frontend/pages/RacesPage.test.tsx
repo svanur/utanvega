@@ -16,6 +16,7 @@ import { initReactI18next } from 'react-i18next';
 import en from '../i18n/en.json';
 import { createAppTheme } from '../theme';
 import type { EventSummary } from '../hooks/useEvents';
+import type { LocationTreeNode } from '../hooks/useLocations';
 
 // #1672: RacesPage.tsx pulls in 25+ separate @mui/icons-material/* modules plus MUI core,
 // react-query, react-i18next, and qrcode.react — isolated, this file's own module-graph import
@@ -33,6 +34,11 @@ vi.setConfig({ testTimeout: 20000 });
 // match leftover DOM nodes still mounted from an earlier test in this file. Mirrors
 // TrailMapView.test.tsx:20.
 afterEach(cleanup);
+
+// #2017 round 3: reset the mutable useLocationTree mock to its safe default (settled, empty
+// tree) before every test — only the tree-loading-transition test below overrides it, and must
+// not leak a `loading: true` state into any other test in this file.
+beforeEach(() => { mockLocationTree.current = { tree: [], loading: false }; });
 
 // RacesPage's t()/useLocalize() calls need a real, initialized i18next instance (react-i18next's
 // useTranslation() otherwise falls back to raw keys, e.g. `t('races.months', { returnObjects:
@@ -75,11 +81,17 @@ vi.mock('../hooks/useIcelandicHolidays', () => ({
     useIcelandicHolidays: () => ({ getHolidays: () => [], isHoliday: () => false }),
 }));
 // #2015: RacesPage now calls useLocationTree() for the location filter's tree-derived options —
-// mocked to an empty tree (same precedent as TrailList.test.tsx/TrailList.sortSync.test.tsx) so
-// this file's hydration/sync tests, which don't exercise the location filter, don't also make a
-// real network call against /api/v1/locations/tree.
+// defaults to an empty, settled tree (same precedent as TrailList.test.tsx/TrailList.sortSync.
+// test.tsx) so this file's hydration/sync tests, which don't exercise the location filter, don't
+// also make a real network call against /api/v1/locations/tree.
+// #2017 round 3: mutable (mirrors mockEvents above) so the tree-loading-transition test below can
+// simulate a cold cache (loading: true, tree: []) at mount, then flip to loading: false with real
+// data — exercising the exact true→false transition the round-2 regression was in.
+const { mockLocationTree } = vi.hoisted(() => ({
+    mockLocationTree: { current: { tree: [] as LocationTreeNode[], loading: false } },
+}));
 vi.mock('../hooks/useLocations', () => ({
-    useLocationTree: () => ({ tree: [], loading: false }),
+    useLocationTree: () => mockLocationTree.current,
 }));
 
 // #1235 test 2 (no ping-pong): react-router-dom's real useSearchParams is kept (the hydration/sync
@@ -179,9 +191,15 @@ function NavigateCapture({ navigateRef }: { navigateRef: { current: ((to: string
 // #1925: captures the router's current pathname so a test can click a rendered <a> (the
 // CardActionArea's RouterLink) and confirm history actually moved, without needing a second
 // matched <Route> for the destination to render into.
-function LocationCapture({ pathnameRef }: { pathnameRef: { current: string | null } }) {
+// #2017 round 3: also captures `.search` (optional, unused by pre-existing tests) so the new
+// tree-loading-transition test below can assert on the `locations` query param directly, without
+// its own parallel render helper.
+function LocationCapture({ pathnameRef, searchRef }: { pathnameRef: { current: string | null }; searchRef?: { current: string } }) {
     const location = useLocation();
-    useEffect(() => { pathnameRef.current = location.pathname; }, [location.pathname, pathnameRef]);
+    useEffect(() => {
+        pathnameRef.current = location.pathname;
+        if (searchRef) searchRef.current = location.search;
+    }, [location.pathname, location.search, pathnameRef, searchRef]);
     return null;
 }
 
@@ -190,18 +208,28 @@ function renderRacesPage(initialPath: string) {
     const theme = createAppTheme('light');
     const navigateRef: { current: ((to: string) => void) | null } = { current: null };
     const pathnameRef: { current: string | null } = { current: null };
-    const utils = render(
+    const searchRef: { current: string } = { current: '' };
+    // #2017 round 3: buildTree() is called fresh for both the initial render() and a later
+    // rerenderSame() call — rerender() needs a newly-constructed element each time (RTL/React
+    // convention: calling rerender() with the exact same cached element object, once observed,
+    // does not re-invoke descendant function components' hooks at all, since nothing about the
+    // element graph looks different to reconcile — a brand-new element tree, even one that's
+    // deeply identical in props, always forces a full re-render pass). This re-invokes every hook
+    // (including the mocked useLocationTree()) without remounting or disturbing MemoryRouter's
+    // history (initialEntries only matters on first mount).
+    const buildTree = () => (
         <MemoryRouter initialEntries={[initialPath]}>
             <QueryClientProvider client={queryClient}>
                 <ThemeProvider theme={theme}>
                     <NavigateCapture navigateRef={navigateRef} />
-                    <LocationCapture pathnameRef={pathnameRef} />
+                    <LocationCapture pathnameRef={pathnameRef} searchRef={searchRef} />
                     <RacesPage mode="light" onToggleMode={() => {}} />
                 </ThemeProvider>
             </QueryClientProvider>
         </MemoryRouter>
     );
-    return { ...utils, navigateRef, pathnameRef };
+    const utils = render(buildTree());
+    return { ...utils, navigateRef, pathnameRef, searchRef, rerenderSame: () => utils.rerender(buildTree()) };
 }
 
 describe('RacesPage URL->state hydration effect (#1026, #1235)', () => {
@@ -261,6 +289,47 @@ describe('RacesPage URL<->state sync effects settle without ping-ponging (#1026,
         await act(async () => { await Promise.resolve(); });
 
         expect(setSearchParamsSpy).not.toHaveBeenCalled();
+    });
+});
+
+// #2017 round 3: a shared link with a `locations` param, loaded with a cold useLocationTree
+// cache, used to lose that param permanently. The hydration effect and the write effect both fire
+// on the same commit when `loading` flips true→false; the write effect's closure, in that exact
+// commit, still read the *previous* render's selectedLocationItems ([] while loading) because
+// setSelectedLocationItems only takes effect on the *next* render — so it wrote `locations: null`,
+// wiping the very param hydration was restoring in the same breath. The fix guards the write
+// effect on `locationHydrated` state (set in the same batched update as setSelectedLocationItems),
+// not `!locationTreeLoading` directly — this test exercises the exact true→false transition that
+// regression needs to reproduce, which the file's otherwise-constant `loading: false` mock never did.
+describe('RacesPage location filter survives the tree-loading transition (#2017 round 3)', () => {
+    it('does not wipe a pre-existing `locations` URL param while the tree is still loading, then keeps it once the tree resolves', async () => {
+        mockEvents.current = [];
+        // Cold cache: the tree fetch is still pending at mount — locationMenuItems is empty, so the
+        // hydration effect cannot yet match 'akureyri' against anything real.
+        mockLocationTree.current = { tree: [], loading: true };
+
+        const { searchRef, rerenderSame } = renderRacesPage('/events?locations=akureyri');
+
+        // While the tree is still loading, the write effect must leave `locations` alone —
+        // selectedLocationItems is [] at this point, and round 2's bug was writing that straight
+        // through as `locations: null`.
+        await act(async () => { await Promise.resolve(); });
+        expect(searchRef.current).toContain('locations=akureyri');
+
+        // The tree fetch resolves with real data that matches the URL's slug.
+        const akureyriNode: LocationTreeNode = {
+            id: 'loc-akureyri', name: 'Akureyri', nameEn: null, slug: 'akureyri', type: 'Town',
+            trailsCount: 0, totalTrailsCount: 0, children: [],
+        };
+        act(() => { mockLocationTree.current = { tree: [akureyriNode], loading: false }; });
+        // Re-invokes every hook in the tree (including the now-updated useLocationTree() mock)
+        // against the unchanged URL — mirrors the real loading:true→false transition react-query
+        // would deliver via a state update inside the query, just driven manually here.
+        act(() => { rerenderSame(); });
+
+        // The param must still be there, restored (not wiped) — this is the acceptance criterion
+        // round 2's fix broke: a shared link with a location filter must survive a fresh load.
+        await waitFor(() => expect(searchRef.current).toContain('locations=akureyri'));
     });
 });
 

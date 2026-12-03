@@ -230,6 +230,21 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     // `locations` URL param) — distinct from filters.locations, which holds the self+descendants
     // expansion used to actually filter events. Mirrors TrailList.tsx's selectedLocationItems.
     const [selectedLocationItems, setSelectedLocationItems] = useState<LocationMenuItem[]>([]);
+    // #2017 round 3: true once the hydration effect below has run with the tree actually settled
+    // (!locationTreeLoading) at least once — only ever set true, never reset. The write effect
+    // below gates on THIS, not on `!locationTreeLoading` directly: both effects fire in the same
+    // commit when locationTreeLoading flips true→false, but the write effect's closure still sees
+    // the *previous* render's selectedLocationItems ([] while loading) at that exact moment —
+    // setSelectedLocationItems inside the hydration effect only takes effect on the *next* render,
+    // it's not a live read. Gating the write effect on a plain boolean state (set in the same
+    // batched update as setSelectedLocationItems, so both land together) means the write effect's
+    // premature run during the transition commit sees locationHydrated still false and skips
+    // entirely — it only writes `locations` once it re-runs on the next render, by which point its
+    // closure has the corrected selectedLocationItems. A ref would be wrong here: mutating one
+    // synchronously inside the hydration effect wouldn't make the write effect's *already-created*
+    // closure (captured at the previous render) see the new value — only state participates in the
+    // same batched re-render as setSelectedLocationItems.
+    const [locationHydrated, setLocationHydrated] = useState(false);
     const [siteQROpen, setSiteQROpen] = useState(false);
     const [siteQRCopied, setSiteQRCopied] = useState(false);
     const siteQRCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -487,6 +502,13 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             const same = prevSlugs.length === nextSlugs.length && prevSlugs.every((s, i) => s === nextSlugs[i]);
             return same ? prev : restoredLocationItems;
         });
+        // #2017 round 3: only flip once the tree has actually settled — restoredLocationItems is
+        // computed from locationMenuItems, which is still [] while loading, so marking "hydrated"
+        // any earlier would let the write effect below treat an empty, not-yet-real selection as
+        // final. Batched in the same effect flush as the setSelectedLocationItems call above, so
+        // React applies both together on the next render — the write effect's gate (see below) and
+        // its reading of selectedLocationItems become correct in that same next render, together.
+        if (!locationTreeLoading) setLocationHydrated(true);
         // #985: Spotlight's "all results for ..." row links here with q + all=true — arrive with
         // the future-only restriction already lifted, matching search box pre-filled. Resets to
         // false whenever `all` isn't set so a stale "include past" choice doesn't carry over from
@@ -537,15 +559,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('months', filters.months.length ? filters.months.map(m => m + 1).join(',') : null);
         // #2015: write only the top-level, user-selected slugs — never the expanded
         // self+descendants set that lives in filters.locations (used for in-memory filtering only).
-        // #2017 round 2: gated on !locationTreeLoading (the fetch has settled at least once) —
-        // selectedLocationItems stays [] until the hydration effect's restoredLocationItems has had
-        // real tree data to match a `locations` param against, so writing unconditionally during
-        // that window would read an empty selection and delete a `locations` param the user never
-        // touched (e.g. another filter's change fires this effect before the tree fetch resolves).
-        // Leaving the param untouched here preserves whatever's already in the URL until hydration
-        // has actually run. Gated on the stable `loading` boolean, not locationMenuItems.length —
-        // see the useLocationTree() call site above and the hydration effect's deps for why.
-        if (!locationTreeLoading) {
+        // #2017 round 3: gated on `locationHydrated` state, NOT `!locationTreeLoading` directly.
+        // Round 2 gated on !locationTreeLoading here and that alone is still wrong: on the exact
+        // commit where locationTreeLoading flips true→false, this effect and the hydration effect
+        // above both fire — hydration's setSelectedLocationItems call only takes effect on the
+        // *next* render, so this effect's closure, in that same commit, still reads the *previous*
+        // render's selectedLocationItems ([] while the tree was loading). Gating on
+        // !locationTreeLoading would pass right then and write `locations: null`, wiping the very
+        // param hydration is restoring in the same breath. `locationHydrated` is set via the same
+        // batched state update as setSelectedLocationItems (see the hydration effect above), so by
+        // the time this effect re-runs with locationHydrated === true, selectedLocationItems has
+        // already landed too — both correct, together, one render later.
+        if (locationHydrated) {
             set('locations', selectedLocationItems.length ? selectedLocationItems.map(i => i.slug).join(',') : null);
         }
         set('itraAny', filters.itraAny ? 'true' : null);
@@ -575,7 +600,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSearchParams(params, { replace: true });
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [search, filters, includeAllEvents, sortField, sortDir, selectedLocationItems, locationTreeLoading]);
+    }, [search, filters, includeAllEvents, sortField, sortDir, selectedLocationItems, locationHydrated]);
 
     // Set urlInitialized after the sync effect so the sync effect skips the first render
     useEffect(() => { urlInitialized.current = true; }, []);
