@@ -54,6 +54,10 @@ The version key is the dotted version with underscores, `v`-prefixed — e.g. `1
 ## Step 4 — bump the version files
 
 Set `"version"` in both `frontend/package.json` and `admin/package.json` to the new version string.
+Each package's `package-lock.json` has its own top-level `version` field that does **not** update
+itself — immediately after editing each `package.json`, run `npm install --package-lock-only` in
+that same directory (`frontend/` then `admin/`) so `frontend/package-lock.json` and
+`admin/package-lock.json`'s root `version` fields match their `package.json` siblings before Step 5.
 
 ## Step 5 — show the full diff and get explicit approval
 
