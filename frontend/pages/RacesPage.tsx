@@ -70,6 +70,8 @@ import EventDateBadge from '../components/EventDateBadge';
 import SwipeableCard from '../components/SwipeableCard';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import { useEvents, type EventSummary } from '../hooks/useEvents';
+import { useLocationTree } from '../hooks/useLocations';
+import type { LocationTreeNode } from '../hooks/useLocations';
 import { API_URL } from '../hooks/useTrails';
 import { downloadIcs } from '../utils/calendarLinks';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
@@ -116,6 +118,10 @@ const SORT_FIELD_MEMBERSHIP: Record<SortField, true> = {
 const VALID_SORT_FIELDS: SortField[] = Object.keys(SORT_FIELD_MEMBERSHIP) as SortField[];
 
 type ViewMode = 'list' | 'map' | 'table';
+
+// #2015: a flattened location-tree entry for the Location Autocomplete — mirrors TrailList.tsx's
+// own locationMenuItems shape, minus the totalTrails suffix (events have no per-location count).
+type LocationMenuItem = { slug: string; name: string; nameEn: string | null; depth: number };
 
 // #1487: selectable filter pills in the filter panel need a >=44x44px touch target (iOS/Android
 // a11y guideline) — MUI's size="small" Chip renders ~24px tall by default. Bumping both
@@ -183,6 +189,13 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     const { getHolidays } = useIcelandicHolidays();
     const { favoriteEvents, toggleFavoriteEvent, isFavoriteEvent } = useFavoriteEvents();
     const { events, loading, error, refresh } = useEvents();
+    // #2017 round 2: `loading` is a plain boolean (react-query's isPending) — stable across
+    // renders unlike `tree` itself, which defaults to a fresh `[]` literal on every render while
+    // pending. Used below as the dependency that gates the hydration/write effects instead of the
+    // locationMenuItems/descendantSlugs objects derived from `tree`, which would force those
+    // effects to re-run on every render while the fetch is in flight (confirmed: this froze the
+    // test suite — see the effects below for the full explanation).
+    const { tree: locationTree, loading: locationTreeLoading } = useLocationTree();
     const queryClient = useQueryClient();
     const prefetchEvent = useCallback((slug: string) => {
         queryClient.prefetchQuery({
@@ -213,6 +226,25 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     const [listCopied, setListCopied] = useState(false);
     const listCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [filters, setFilters] = useState<EventFilters>(DEFAULT_FILTERS);
+    // #2015: top-level, user-selected location items (for the Autocomplete's `value` and the
+    // `locations` URL param) — distinct from filters.locations, which holds the self+descendants
+    // expansion used to actually filter events. Mirrors TrailList.tsx's selectedLocationItems.
+    const [selectedLocationItems, setSelectedLocationItems] = useState<LocationMenuItem[]>([]);
+    // #2017 round 3: true once the hydration effect below has run with the tree actually settled
+    // (!locationTreeLoading) at least once — only ever set true, never reset. The write effect
+    // below gates on THIS, not on `!locationTreeLoading` directly: both effects fire in the same
+    // commit when locationTreeLoading flips true→false, but the write effect's closure still sees
+    // the *previous* render's selectedLocationItems ([] while loading) at that exact moment —
+    // setSelectedLocationItems inside the hydration effect only takes effect on the *next* render,
+    // it's not a live read. Gating the write effect on a plain boolean state (set in the same
+    // batched update as setSelectedLocationItems, so both land together) means the write effect's
+    // premature run during the transition commit sees locationHydrated still false and skips
+    // entirely — it only writes `locations` once it re-runs on the next render, by which point its
+    // closure has the corrected selectedLocationItems. A ref would be wrong here: mutating one
+    // synchronously inside the hydration effect wouldn't make the write effect's *already-created*
+    // closure (captured at the previous render) see the new value — only state participates in the
+    // same batched re-render as setSelectedLocationItems.
+    const [locationHydrated, setLocationHydrated] = useState(false);
     const [siteQROpen, setSiteQROpen] = useState(false);
     const [siteQRCopied, setSiteQRCopied] = useState(false);
     const siteQRCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -345,6 +377,52 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         trackViewModeChange('events', v);
     };
 
+    // #2015: flatten the location tree into a depth-ordered list + a slug→descendant-slugs map,
+    // same shape/approach as TrailList.tsx's locationMenuItems/descendantSlugs — used below to
+    // expand a parent-location selection to itself + every descendant for OR-based event
+    // matching, and to render the Location Autocomplete's options in tree order.
+    const { locationMenuItems, descendantSlugs } = useMemo(() => {
+        const items: LocationMenuItem[] = [];
+        const descendants = new Map<string, Set<string>>();
+
+        function flatten(nodes: LocationTreeNode[], depth: number): string[] {
+            const allSlugs: string[] = [];
+            for (const node of nodes) {
+                items.push({ slug: node.slug, name: node.name, nameEn: node.nameEn, depth });
+                const childSlugs = flatten(node.children, depth + 1);
+                descendants.set(node.slug, new Set(childSlugs));
+                allSlugs.push(node.slug, ...childSlugs);
+            }
+            return allSlugs;
+        }
+
+        flatten(locationTree, 0);
+        return { locationMenuItems: items, descendantSlugs: descendants };
+    }, [locationTree]);
+
+    // #2015: the "reset filters" buttons below used to just setFilters(DEFAULT_FILTERS), which
+    // zeroed filters.locations but left selectedLocationItems (the Autocomplete's own value/tags
+    // state) stale — the dropdown would keep showing a selected location after a reset.
+    const resetAllFilters = () => {
+        setFilters(DEFAULT_FILTERS);
+        setSelectedLocationItems([]);
+    };
+
+    // #2015: expands a selection to itself + every descendant slug (pattern: TrailList.tsx's
+    // handleLocationSelect) so picking a parent location (e.g. "Norðurland eystra") also matches
+    // events in a child location (e.g. "Akureyri"). selectedLocationItems stays top-level-only —
+    // it's what's shown as Autocomplete tags and written to the `locations` URL param; the
+    // expanded set only ever lives in filters.locations, used by applyFilters/eventFilters.ts.
+    const handleLocationSelect = (items: LocationMenuItem[]) => {
+        setSelectedLocationItems(items);
+        const expanded = new Set<string>();
+        for (const item of items) {
+            expanded.add(item.slug);
+            (descendantSlugs.get(item.slug) ?? new Set()).forEach(s => expanded.add(s));
+        }
+        setFilters(f => ({ ...f, locations: Array.from(expanded) }));
+    };
+
     // #1026: Re-derive filters from URL params on every `searchParams` change, not just on
     // mount — React Router doesn't remount this component for a same-route navigation (e.g.
     // SpotlightSearch's "all results for ..." link, or a nav-menu click back to a bare
@@ -371,13 +449,27 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         const sortParam = searchParams.get('sort');
         const dirParam = searchParams.get('dir');
 
+        // #2015: the URL only ever carries the top-level slug(s) the user picked (see the
+        // state→URL sync effect below) — restore the matching tree-flattened items for the
+        // Autocomplete's `value`/tags, then expand to self+descendants for the actual filter.
+        // `locationMenuItems` is empty until useLocationTree's fetch resolves, in which case this
+        // falls back to [] for this pass; adding it to this effect's deps below re-runs the whole
+        // effect once the tree arrives, correcting both selectedLocationItems and filters.locations.
+        const topLevelLocationSlugs = locations ? locations.split(',') : [];
+        const restoredLocationItems = locationMenuItems.filter(item => topLevelLocationSlugs.includes(item.slug));
+        const expandedLocationSlugs = new Set<string>();
+        for (const item of restoredLocationItems) {
+            expandedLocationSlugs.add(item.slug);
+            (descendantSlugs.get(item.slug) ?? new Set()).forEach(s => expandedLocationSlugs.add(s));
+        }
+
         const next: EventFilters = {
             activityTypes: activity ? activity.split(',') : [],
             // URL is 1-indexed (human-facing month numbers, e.g. months=12 for December) while
             // internal filter state stays 0-indexed (JS Date.getMonth() convention, used by pill
             // selection and eventHasMonthInSet) — convert at this boundary only.
             months: months ? months.split(',').map(n => Number(n) - 1) : [],
-            locations: locations ? locations.split(',') : [],
+            locations: Array.from(expandedLocationSlugs),
             itraAny,
             // itraAny and itraPoints are mutually exclusive filters (see activeFilterCount below,
             // which treats them as alternatives) — mirrors the state→URL sync effect's equivalent
@@ -397,6 +489,26 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         };
 
         setSearch(q ?? '');
+        // Value-equality bail-out, same reasoning as the setFilters call below: useLocationTree's
+        // `tree` defaults to a fresh `[]` literal on every render while its fetch is still
+        // pending, so locationMenuItems/descendantSlugs (this effect's deps, below) get a new-but-
+        // empty reference on every render until the tree arrives — without this guard, an
+        // unconditional setSelectedLocationItems(restoredLocationItems) would hand React a new
+        // array reference every single time, forcing a re-render, which recomputes those unstable
+        // deps again, which reruns this effect again: an infinite loop, not just an extra render.
+        setSelectedLocationItems(prev => {
+            const prevSlugs = prev.map(item => item.slug);
+            const nextSlugs = restoredLocationItems.map(item => item.slug);
+            const same = prevSlugs.length === nextSlugs.length && prevSlugs.every((s, i) => s === nextSlugs[i]);
+            return same ? prev : restoredLocationItems;
+        });
+        // #2017 round 3: only flip once the tree has actually settled — restoredLocationItems is
+        // computed from locationMenuItems, which is still [] while loading, so marking "hydrated"
+        // any earlier would let the write effect below treat an empty, not-yet-real selection as
+        // final. Batched in the same effect flush as the setSelectedLocationItems call above, so
+        // React applies both together on the next render — the write effect's gate (see below) and
+        // its reading of selectedLocationItems become correct in that same next render, together.
+        if (!locationTreeLoading) setLocationHydrated(true);
         // #985: Spotlight's "all results for ..." row links here with q + all=true — arrive with
         // the future-only restriction already lifted, matching search box pre-filled. Resets to
         // false whenever `all` isn't set so a stale "include past" choice doesn't carry over from
@@ -417,7 +529,18 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSortField('daysUntil');
             setSortDir('asc');
         }
-    }, [searchParams]);
+    // #2015/#2017 round 2: locationTreeLoading (a stable boolean) is the dependency, not
+    // locationMenuItems/descendantSlugs themselves — those are read inside the effect body but
+    // deliberately left off this list. useLocationTree's `tree` defaults to a fresh `[]` literal
+    // on every render while its fetch is pending, so locationMenuItems/descendantSlugs (derived
+    // from `tree`) get a new-but-equal reference on every render until it resolves; listing them
+    // here would make React treat every render as "a dependency changed" and re-run this effect
+    // every time, which in turn calls setSelectedLocationItems/setFilters on every render too —
+    // confirmed empirically to balloon a 15s test run into one that never finished. locationTreeLoading
+    // flips exactly once (true → false) when the fetch settles, which is the one moment this effect
+    // actually needs to re-run to correct a `locations` URL param that arrived before the tree did.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchParams, locationTreeLoading]);
 
     // Sync filters → URL params (skip defaults to keep URL clean)
     useEffect(() => {
@@ -434,7 +557,22 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         set('activity', filters.activityTypes.length ? filters.activityTypes.join(',') : null);
         // Convert back to 1-indexed for the URL — mirrors the parse effect above.
         set('months', filters.months.length ? filters.months.map(m => m + 1).join(',') : null);
-        set('locations', filters.locations.length ? filters.locations.join(',') : null);
+        // #2015: write only the top-level, user-selected slugs — never the expanded
+        // self+descendants set that lives in filters.locations (used for in-memory filtering only).
+        // #2017 round 3: gated on `locationHydrated` state, NOT `!locationTreeLoading` directly.
+        // Round 2 gated on !locationTreeLoading here and that alone is still wrong: on the exact
+        // commit where locationTreeLoading flips true→false, this effect and the hydration effect
+        // above both fire — hydration's setSelectedLocationItems call only takes effect on the
+        // *next* render, so this effect's closure, in that same commit, still reads the *previous*
+        // render's selectedLocationItems ([] while the tree was loading). Gating on
+        // !locationTreeLoading would pass right then and write `locations: null`, wiping the very
+        // param hydration is restoring in the same breath. `locationHydrated` is set via the same
+        // batched state update as setSelectedLocationItems (see the hydration effect above), so by
+        // the time this effect re-runs with locationHydrated === true, selectedLocationItems has
+        // already landed too — both correct, together, one render later.
+        if (locationHydrated) {
+            set('locations', selectedLocationItems.length ? selectedLocationItems.map(i => i.slug).join(',') : null);
+        }
         set('itraAny', filters.itraAny ? 'true' : null);
         set('itraPoints', !filters.itraAny && filters.itraPoints.length ? filters.itraPoints.join(',') : null);
         set('certs', filters.certifications.length ? filters.certifications.join(',') : null);
@@ -462,7 +600,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             setSearchParams(params, { replace: true });
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [search, filters, includeAllEvents, sortField, sortDir]);
+    }, [search, filters, includeAllEvents, sortField, sortDir, selectedLocationItems, locationHydrated]);
 
     // Set urlInitialized after the sync effect so the sync effect skips the first render
     useEffect(() => { urlInitialized.current = true; }, []);
@@ -470,7 +608,10 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
     const activeFilterCount = useMemo(() =>
         filters.activityTypes.length +
         (filters.months.length > 0 ? 1 : 0) +
-        filters.locations.length +
+        // #2015: count the user's top-level picks, not filters.locations.length — that field now
+        // holds the self+descendants expansion, which would inflate this count by however many
+        // child locations a selected parent has.
+        selectedLocationItems.length +
         (filters.itraAny ? 1 : filters.itraPoints.length) +
         filters.certifications.length +
         filters.championships.length +
@@ -483,7 +624,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         (filters.openForRegistrationOnly ? 1 : 0) +
         filters.distanceBuckets.length +
         filters.selectedTags.length,
-    [filters]);
+    [filters, selectedLocationItems]);
 
     // #1510: shared by the activeFilterLines memo below and the matching Chip-rendering section
     // further down this file — was a hand-copied label map duplicated between the two (see PR
@@ -532,8 +673,10 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             lines.push({ label: t('races.filters.month', 'Month'), value: filters.months.map(idx => months[idx]).join(', ') });
         }
 
-        if (filters.locations.length > 0) {
-            lines.push({ label: t('trail.location'), value: filters.locations.join(', ') });
+        if (selectedLocationItems.length > 0) {
+            // #2015: display the user's top-level picks by name, not filters.locations — that
+            // field now holds slugs (self+descendants expanded), not display names.
+            lines.push({ label: t('trail.location'), value: selectedLocationItems.map(item => loc(item.name, item.nameEn) ?? item.name).join(', ') });
         }
 
         if (filters.itraAny) {
@@ -594,15 +737,14 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         }
 
         return lines;
-    }, [filters, t, distanceBucketOptions, availableTags, loc]);
+    }, [filters, t, distanceBucketOptions, availableTags, loc, selectedLocationItems]);
 
     const filterOptions = useMemo(() => {
         const visible = events.filter(e => e.status !== 'Hidden' && e.status !== 'Unlisted');
         const activityTypes = [...new Set(visible.map(e => e.activityType))].sort();
-        const locations = [...new Set(visible.map(e => e.locationName).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'is'));
         const certifications = [...new Set(visible.flatMap(e => e.certifications ?? []))].sort();
         const championships = [...new Set(visible.flatMap(e => e.championshipCategories ?? []))].sort();
-        return { activityTypes, locations, certifications, championships };
+        return { activityTypes, certifications, championships };
     }, [events]);
 
     const monthNames = t('races.months', { returnObjects: true }) as string[];
@@ -816,7 +958,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                     </IconButton>
                                 )}
                                 {activeFilterCount > 0 && (
-                                    <IconButton size="small" color="error" onClick={() => setFilters(DEFAULT_FILTERS)} sx={{ mr: 0.5 }} title={t('races.filters.reset')}>
+                                    <IconButton size="small" color="error" onClick={resetAllFilters} sx={{ mr: 0.5 }} title={t('races.filters.reset')}>
                                         <CloseIcon fontSize="small" />
                                     </IconButton>
                                 )}
@@ -906,21 +1048,31 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                             {t('filters.advancedFilters')}
                         </Typography>
 
-                        {/* Location */}
-                        {filterOptions.locations.length > 0 && (
+                        {/* Location — #2015: tree-derived, depth-indented options; a parent selection
+                            expands to itself + descendants via handleLocationSelect, matching
+                            TrailList.tsx's location filter. */}
+                        {locationMenuItems.length > 0 && (
                             <Box sx={{ mb: 1.5 }}>
                                 <Autocomplete
                                     multiple
                                     size="small"
-                                    options={filterOptions.locations}
-                                    value={filters.locations}
-                                    onChange={(_, value) => setFilters(f => ({ ...f, locations: value }))}
+                                    options={locationMenuItems}
+                                    getOptionLabel={opt => loc(opt.name, opt.nameEn) ?? opt.name}
+                                    isOptionEqualToValue={(opt, val) => opt.slug === val.slug}
+                                    value={selectedLocationItems}
+                                    onChange={(_, value) => handleLocationSelect(value)}
+                                    renderOption={(props, opt) => (
+                                        <li {...props} key={opt.slug} style={{ paddingLeft: opt.depth > 0 ? (opt.depth * 16 + 8) : undefined }}>
+                                            {opt.depth > 0 && <Box component="span" sx={{ color: 'text.secondary', mr: 0.5 }}>↳</Box>}
+                                            {loc(opt.name, opt.nameEn) ?? opt.name}
+                                        </li>
+                                    )}
                                     renderInput={params => (
-                                        <TextField {...params} label={t('trail.location')} placeholder={filters.locations.length === 0 ? t('races.filters.allLocations', 'All locations') : undefined} />
+                                        <TextField {...params} label={t('trail.location')} placeholder={selectedLocationItems.length === 0 ? t('races.filters.allLocations', 'All locations') : undefined} />
                                     )}
                                     renderTags={(value, getTagProps) =>
-                                        value.map((loc, index) => (
-                                            <Chip {...getTagProps({ index })} key={loc} label={loc} size="small" />
+                                        value.map((opt, index) => (
+                                            <Chip {...getTagProps({ index })} key={opt.slug} label={loc(opt.name, opt.nameEn) ?? opt.name} size="small" />
                                         ))
                                     }
                                 />
@@ -1221,7 +1373,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                         {/* Footer: Reset + Close */}
                         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                             {activeFilterCount > 0 && (
-                                <Button size="small" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                                <Button size="small" onClick={resetAllFilters}>
                                     {t('races.filters.reset')}
                                 </Button>
                             )}
@@ -1361,7 +1513,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                 {activeFilterCount > 0 ? t('races.filters.noResults') : search ? t('races.noResults') : t('races.empty')}
                             </Typography>
                             {activeFilterCount > 0 && (
-                                <Button size="small" sx={{ mt: 1 }} onClick={() => setFilters(DEFAULT_FILTERS)}>
+                                <Button size="small" sx={{ mt: 1 }} onClick={resetAllFilters}>
                                     {t('races.filters.reset')}
                                 </Button>
                             )}

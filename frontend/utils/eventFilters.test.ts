@@ -134,14 +134,35 @@ describe('applyFilters — #988 dateless-event exclusion', () => {
     });
 });
 
+// #2015: f.locations holds slugs (RacesPage expands a parent-location selection to itself +
+// descendants before this predicate ever runs), matched against the event's own locationSlug —
+// not the old flat-name equality against locationName.
 describe('applyFilters — location filter', () => {
-    it('keeps only events whose locationName is in f.locations', () => {
+    it('keeps only events whose locationSlug is in f.locations', () => {
         const events = [
-            makeEvent({ slug: 'a', locationName: 'Reykjavik' }),
-            makeEvent({ slug: 'b', locationName: 'Akureyri' }),
+            makeEvent({ slug: 'a', locationSlug: 'reykjavik' }),
+            makeEvent({ slug: 'b', locationSlug: 'akureyri' }),
         ];
-        const result = applyFilters(events, { ...DEFAULT_FILTERS, locations: ['Akureyri'] }, '', [], false);
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, locations: ['akureyri'] }, '', [], false);
         expect(result.map(e => e.slug)).toEqual(['b']);
+    });
+
+    it('matches a child location via a descendant slug already expanded into f.locations (e.g. selecting a parent region)', () => {
+        const events = [
+            makeEvent({ slug: 'parent-event', locationSlug: 'nordurland-eystra' }),
+            makeEvent({ slug: 'child-event', locationSlug: 'akureyri' }),
+            makeEvent({ slug: 'elsewhere', locationSlug: 'reykjavik' }),
+        ];
+        // Simulates RacesPage's handleLocationSelect having already expanded the selected parent
+        // slug to itself + its descendant ('akureyri') before calling applyFilters.
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, locations: ['nordurland-eystra', 'akureyri'] }, '', [], false);
+        expect(result.map(e => e.slug).sort()).toEqual(['child-event', 'parent-event']);
+    });
+
+    it('excludes an event with no locationSlug when a location filter is active', () => {
+        const events = [makeEvent({ slug: 'no-location', locationSlug: null })];
+        const result = applyFilters(events, { ...DEFAULT_FILTERS, locations: ['akureyri'] }, '', [], false);
+        expect(result.map(e => e.slug)).toEqual([]);
     });
 });
 
