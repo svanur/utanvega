@@ -544,36 +544,61 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                 </Stack>
 
                 {/* #2028: selection action bar — a launch pad to /trails, not a display filter for
-                    this page's own grid. Renders only once >=1 card is selected (first AC). */}
+                    this page's own grid. Renders only once >=1 card is selected (first AC).
+                    #2034: fixed to the viewport bottom (not CSS `position: sticky`, which would
+                    only re-engage once this element's normal flow position neared the viewport's
+                    bottom edge from below — it sits above the grid, so it would just scroll off
+                    the top like any other element) so it stays visible on long lists regardless
+                    of scroll position. zIndex is pinned to theme.zIndex.appBar — one step below
+                    ScrollToTopButton's 1200 (Layout.tsx) and InstallBanner's 1300 — so either of
+                    those, if also visible, paints and receives clicks on top of this bar rather
+                    than this bar stealing their tap target. */}
                 {selectedSlugs.length > 0 && (
-                    <Stack
-                        direction="row"
-                        spacing={1}
-                        alignItems="center"
-                        justifyContent="space-between"
-                        flexWrap="wrap"
-                        useFlexGap
+                    <Box
                         sx={{
-                            mb: 2,
-                            p: 1.5,
-                            borderRadius: '12px',
-                            bgcolor: alpha(theme.palette.primary.main, 0.08),
-                            border: `1px solid ${theme.palette.primary.main}`,
+                            position: 'fixed',
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            zIndex: theme.zIndex.appBar,
+                            bgcolor: 'background.paper',
+                            borderTop: `1px solid ${theme.palette.primary.main}`,
+                            boxShadow: theme.shadows[8],
+                            py: 1,
                         }}
                     >
-                        <Typography variant="body2" fontWeight={600}>
-                            {t('locations.selectedCount', { count: selectedSlugs.length })}
-                        </Typography>
-                        <Stack direction="row" spacing={1}>
-                            <Button size="small" onClick={() => setSelectedSlugs([])}>
-                                {t('common.clear')}
-                            </Button>
-                            <Button size="small" variant="contained" onClick={handleViewSelected}>
-                                {t('locations.viewSelected')}
-                            </Button>
-                        </Stack>
-                    </Stack>
+                        <Container maxWidth="md">
+                            <Stack
+                                direction="row"
+                                spacing={1}
+                                alignItems="center"
+                                justifyContent="space-between"
+                                flexWrap="wrap"
+                                useFlexGap
+                                sx={{
+                                    p: 1.5,
+                                    borderRadius: '12px',
+                                    bgcolor: alpha(theme.palette.primary.main, 0.08),
+                                }}
+                            >
+                                <Typography variant="body2" fontWeight={600}>
+                                    {t('locations.selectedCount', { count: selectedSlugs.length })}
+                                </Typography>
+                                <Stack direction="row" spacing={1}>
+                                    <Button size="small" onClick={() => setSelectedSlugs([])}>
+                                        {t('common.clear')}
+                                    </Button>
+                                    <Button size="small" variant="contained" onClick={handleViewSelected}>
+                                        {t('locations.viewSelected')}
+                                    </Button>
+                                </Stack>
+                            </Stack>
+                        </Container>
+                    </Box>
                 )}
+                {/* Reserve the space the fixed bar above occupies so it doesn't cover the last
+                    row of cards — matches the bar's own vertical footprint (py:1 + ~48px content). */}
+                {selectedSlugs.length > 0 && <Box sx={{ height: 72 }} aria-hidden="true" />}
 
                 {/* Location Cards */}
                 <Grid container spacing={2}>
