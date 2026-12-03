@@ -61,7 +61,8 @@ that same directory (`frontend/` then `admin/`) so `frontend/package-lock.json` 
 
 ## Step 5 — show the full diff and get explicit approval
 
-Before touching git, show every changed file's diff together (both `package.json`s, both i18n
+Before touching git, show every changed file's diff together (both `package.json`s, both
+`package-lock.json`s (`frontend/package-lock.json`, `admin/package-lock.json`), both i18n
 files' new entries, the four `ChangelogDiaryPage.tsx` edits) as one reviewable block. Wait for the
 owner's explicit yes. This is the "ask before pushing" gate — do not proceed on an assumed yes.
 
