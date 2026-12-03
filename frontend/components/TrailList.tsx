@@ -140,7 +140,7 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
     const { hiddenSlugs } = useHiddenTrails();
     const { recentSlugs } = useRecentlyViewed();
     const { trending } = useTrendingTrails();
-    const { tree: locationTree } = useLocationTree();
+    const { tree: locationTree, loading: locationTreeLoading } = useLocationTree();
     const navigate = useNavigate();
     const { isEnabled } = useFeatureFlags();
     const locationsPageEnabled = isEnabled('locations_page');
@@ -1007,9 +1007,22 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                     </Typography>
 
                     <Grid container spacing={2}>
-                        {/* 1. Location */}
-                        {locationsPageEnabled && locationMenuItems.length > 0 && (
+                        {/* 1. Location — #2026: renders unconditionally once locationsPageEnabled is on
+                            (it used to be additionally gated on locationMenuItems.length > 0, which left
+                            it absent from the DOM — not just disabled — until the tree resolved, same bug
+                            fixed in RacesPage.tsx by #2019/004f226d). A disabled TextField shell fills the
+                            same slot while the tree loads, so the panel's height doesn't jump once it
+                            resolves. */}
+                        {locationsPageEnabled && (
                         <Grid item xs={12}>
+                            {locationTreeLoading ? (
+                                <TextField
+                                    size="small"
+                                    disabled
+                                    label={t('filters.location')}
+                                    placeholder={t('filters.allLocations')}
+                                />
+                            ) : (
                             <Autocomplete
                                 multiple
                                 size="small"
@@ -1091,6 +1104,7 @@ export const TrailList: React.FC<TrailListProps> = ({ tagSlug, onViewModeChange 
                                     ))
                                 }
                             />
+                            )}
                         </Grid>
                         )}
 

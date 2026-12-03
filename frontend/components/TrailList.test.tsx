@@ -8,7 +8,7 @@
 // pattern; the rest of the frontend suite runs under vitest.config.ts's global `environment: 'node'`.
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
@@ -102,6 +102,11 @@ const { DEFAULT_FILTERS, mockTrailsState, mockLocationsState, mockFeatureFlagsSt
         mockLocationsState: {
             locationsPageEnabled: false,
             tree: [] as { slug: string; name: string; nameEn: string | null; totalTrailsCount: number; children: unknown[] }[],
+            // #2026: useLocationTree() also returns `loading` (TrailList.tsx reads it as
+            // locationTreeLoading) — mutable alongside `tree` so the loading-placeholder test below
+            // can flip it without disturbing every other test in this file, which relies on the
+            // tree staying settled (loading: false).
+            loading: false,
         },
         // #1938: the next-events carousel card test needs 'discovery_carousel' and 'races_page'
         // on, independent of locationsPageEnabled above — a plain Set so each test can flip just
@@ -225,7 +230,7 @@ vi.mock('../hooks/useRecentlyViewed', () => ({
     useRecentlyViewed: () => ({ recentSlugs: [] }),
 }));
 vi.mock('../hooks/useLocations', () => ({
-    useLocationTree: () => ({ tree: mockLocationsState.tree }),
+    useLocationTree: () => ({ tree: mockLocationsState.tree, loading: mockLocationsState.loading }),
 }));
 vi.mock('../hooks/useFeatureFlags', () => ({
     useFeatureFlags: () => ({
@@ -248,7 +253,12 @@ import { TrailList } from './TrailList';
 function renderTrailList() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const theme = createAppTheme('light');
-    return render(
+    // #2026: buildTree() is called fresh for both the initial render() and a later rerenderSame()
+    // call — rerender() with the exact same cached element object doesn't re-invoke descendant
+    // function components' hooks at all (RTL/React convention), so a brand-new element tree is
+    // needed to re-run the mocked useLocationTree() after mockLocationsState.loading flips.
+    // Mirrors RacesPage.test.tsx's renderRacesPage/buildTree (added in #2017 round 3).
+    const buildTree = () => (
         <MemoryRouter initialEntries={['/']}>
             <QueryClientProvider client={queryClient}>
                 <ThemeProvider theme={theme}>
@@ -257,6 +267,8 @@ function renderTrailList() {
             </QueryClientProvider>
         </MemoryRouter>
     );
+    const utils = render(buildTree());
+    return { ...utils, rerenderSame: () => utils.rerender(buildTree()) };
 }
 
 // #1497: navigator.clipboard.writeText(...) is a Promise-returning API; both buttons already
@@ -483,6 +495,58 @@ describe('TrailList location filter Chip delete icon (#1507)', () => {
 
         expect(screen.queryByText('South')).toBeNull();
         expect(screen.getByText('Capital Region')).not.toBeNull();
+    });
+});
+
+// #2026: the Location filter used to be gated on `locationsPageEnabled && locationMenuItems.length
+// > 0`, so it was absent from the DOM entirely (not just disabled) until the tree resolved —
+// opening the advanced-filters panel on a cold cache showed no Location control at all. Same bug,
+// same fix pattern as RacesPage.tsx's #2019 (PR #2025, commit 004f226d): the control's slot renders
+// unconditionally once locationsPageEnabled is on — a disabled TextField shell while
+// locationTreeLoading is true, swapped for the real interactive Autocomplete once it resolves.
+describe('TrailList location filter renders a disabled placeholder while the tree loads (#2026)', () => {
+    afterEach(() => {
+        mockLocationsState.locationsPageEnabled = false;
+        mockLocationsState.tree = [];
+        mockLocationsState.loading = false;
+    });
+
+    it('shows a disabled Location field (not an absent one) before the tree resolves, then an enabled Autocomplete after', async () => {
+        mockLocationsState.locationsPageEnabled = true;
+        mockLocationsState.tree = [];
+        mockLocationsState.loading = true;
+        mockTrailsState.trails = [makeTrail()];
+        mockTrailsState.filters = { ...DEFAULT_FILTERS };
+
+        const { rerenderSame } = renderTrailList();
+
+        // The Location control only renders inside the Advanced Filters panel.
+        fireEvent.click(screen.getByRole('button', { name: 'filters' }));
+
+        // Present and disabled, not absent — this is the regression: querying for the field must
+        // find something, and that something must be non-interactive while the tree is cold.
+        const loadingField = await screen.findByLabelText('Location') as HTMLInputElement;
+        expect(loadingField.disabled).toBe(true);
+        // The disabled placeholder is a plain TextField, not the Autocomplete — no
+        // MuiAutocomplete-rooted control yet, so a user can't open a dropdown that has nothing
+        // loaded into it.
+        expect(document.querySelector('.MuiAutocomplete-root')).toBeNull();
+
+        // Tree resolves with real data.
+        act(() => {
+            mockLocationsState.tree = [
+                { slug: 'capital-region', name: 'Capital Region', nameEn: null, totalTrailsCount: 5, children: [] },
+            ];
+            mockLocationsState.loading = false;
+        });
+        act(() => { rerenderSame(); });
+
+        await waitFor(() => {
+            const resolvedField = screen.getByLabelText('Location') as HTMLInputElement;
+            expect(resolvedField.disabled).toBe(false);
+        });
+        // Now the real Autocomplete is in place.
+        expect(document.querySelector('.MuiAutocomplete-root')).not.toBeNull();
     });
 });
 
