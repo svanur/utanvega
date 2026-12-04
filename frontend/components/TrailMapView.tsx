@@ -31,6 +31,17 @@ L.Icon.Default.mergeOptions({
     shadowUrl: markerShadow,
 });
 
+// #2046: Set-vs-Set containment without spreading either to an array — walks the smaller set and
+// early-returns on first shared member, so a large descendant/tagged set costs O(min(|a|,|b|)) in
+// the worst case instead of a full array materialize + linear scan.
+function setsIntersect<T>(a: Set<T>, b: Set<T>): boolean {
+    const [smaller, larger] = a.size <= b.size ? [a, b] : [b, a];
+    for (const item of smaller) {
+        if (larger.has(item)) return true;
+    }
+    return false;
+}
+
 interface TrailMapViewProps {
     trails: Trail[];
     userLocation: { lat: number; lng: number } | null;
@@ -316,7 +327,7 @@ export const TrailMapView: React.FC<TrailMapViewProps> = ({
             if (!l.boundaryGeoJson) return false;
             if (taggedSlugs.has(l.slug)) return true;
             const descendants = descendantSlugs.get(l.slug);
-            return !!descendants && [...descendants].some(slug => taggedSlugs.has(slug));
+            return !!descendants && setsIntersect(descendants, taggedSlugs);
         });
     }, [showLocationBoundaries, locations, trails, descendantSlugs]);
 
