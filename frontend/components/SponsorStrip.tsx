@@ -16,7 +16,12 @@ export default function SponsorStrip({ position }: { position: 'top' | 'bottom' 
                             component="img"
                             src={s.img}
                             alt={s.name}
-                            sx={{ height: 36, objectFit: 'contain', display: 'block', opacity: 0.85, '&:hover': { opacity: 1 } }}
+                            // maxWidth caps a wordmark-style logo that'd otherwise render wider than
+                            // the viewport (#2040) — flexWrap on the parent Stack only breaks between
+                            // items, not within one, so without this an oversized logo got silently
+                            // truncated at the viewport edge by Layout.tsx's overflowX:hidden safety
+                            // net instead of shrinking to fit.
+                            sx={{ height: 36, maxWidth: '100%', objectFit: 'contain', display: 'block', opacity: 0.85, '&:hover': { opacity: 1 } }}
                         />
                     </a>
                 ))}
