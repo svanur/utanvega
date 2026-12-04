@@ -15,7 +15,7 @@ import { initReactI18next } from 'react-i18next';
 import en from '../i18n/en.json';
 import { createAppTheme } from '../theme';
 import { SIMPLEMAPS_CC_BY_ATTRIBUTION } from './locationBoundary';
-import type { Location } from '../hooks/useLocations';
+import type { Location, LocationTreeNode } from '../hooks/useLocations';
 import type { EventSummary } from '../hooks/useEvents';
 
 // vitest.config.ts doesn't set `globals: true`, so @testing-library/react's automatic
@@ -24,6 +24,7 @@ afterEach(() => {
     cleanup();
     mockAddAttribution.mockClear();
     mockRemoveAttribution.mockClear();
+    mockLocationTree.current = [];
 });
 
 void i18n.use(initReactI18next).init({
@@ -33,14 +34,18 @@ void i18n.use(initReactI18next).init({
     interpolation: { escapeValue: false },
 });
 
-const { mockLocations, mockAddAttribution, mockRemoveAttribution } = vi.hoisted(() => ({
+const { mockLocations, mockLocationTree, mockAddAttribution, mockRemoveAttribution } = vi.hoisted(() => ({
     mockLocations: { current: [] as Location[] },
+    // #2041: read by the useLocationTree mock below — a region/descendant tree so boundary tests
+    // can assert a region's boundary still renders when only a descendant is tagged.
+    mockLocationTree: { current: [] as LocationTreeNode[] },
     mockAddAttribution: vi.fn(),
     mockRemoveAttribution: vi.fn(),
 }));
 
 vi.mock('../hooks/useLocations', () => ({
     useLocations: () => ({ locations: mockLocations.current, loading: false, error: null }),
+    useLocationTree: () => ({ tree: mockLocationTree.current, loading: false, error: null }),
 }));
 
 vi.mock('@changey/react-leaflet-markercluster', () => ({
@@ -307,5 +312,74 @@ describe('EventMapView simplemaps CC BY attribution (#1778 review fix)', () => {
         renderEventMapView([makeEvent({ id: 'e1', locationId: 'loc-c' })]);
 
         expect(mockAddAttribution).not.toHaveBeenCalled();
+    });
+});
+
+// #2041: an event tagged only to a municipality (descendant of a region) must still light up the
+// region's own boundary — previously boundaryLocations only exact-matched event.locationId, so a
+// region with zero events tagged directly to it never rendered even when every one of its
+// descendants did.
+function makeTreeNode(overrides: Partial<LocationTreeNode> = {}): LocationTreeNode {
+    return {
+        id: overrides.id ?? overrides.slug ?? 'node',
+        name: 'Node',
+        nameEn: null,
+        slug: 'node',
+        type: 'Region',
+        trailsCount: 0,
+        totalTrailsCount: 0,
+        children: [],
+        ...overrides,
+    };
+}
+
+describe('EventMapView boundary region-descendant inclusion (#2041)', () => {
+    const regionWithBoundary = makeLocation({
+        id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+        boundaryGeoJson: boundary([[-23.0, 68.0], [-23.1, 68.1], [-23.2, 68.0], [-23.0, 68.0]]),
+    });
+    const municipality = makeLocation({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' });
+
+    it('renders the region boundary when the event is tagged only to a descendant municipality', () => {
+        mockLocations.current = [regionWithBoundary, municipality];
+        mockLocationTree.current = [
+            makeTreeNode({
+                id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+                children: [makeTreeNode({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' })],
+            }),
+        ];
+
+        renderEventMapView([makeEvent({ id: 'e1', locationId: 'loc-muni' })]);
+
+        expect(screen.getAllByTestId('polygon')).toHaveLength(1);
+        expect(screen.getByText('Region')).toBeDefined();
+    });
+
+    it('still renders the region boundary when the event is tagged directly to the region (no regression)', () => {
+        mockLocations.current = [regionWithBoundary, municipality];
+        mockLocationTree.current = [
+            makeTreeNode({
+                id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+                children: [makeTreeNode({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' })],
+            }),
+        ];
+
+        renderEventMapView([makeEvent({ id: 'e1', locationId: 'loc-region' })]);
+
+        expect(screen.getAllByTestId('polygon')).toHaveLength(1);
+    });
+
+    it('draws no region boundary when neither the region nor any descendant has an event in view', () => {
+        mockLocations.current = [regionWithBoundary, municipality];
+        mockLocationTree.current = [
+            makeTreeNode({
+                id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+                children: [makeTreeNode({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' })],
+            }),
+        ];
+
+        renderEventMapView([]);
+
+        expect(screen.queryAllByTestId('polygon')).toHaveLength(0);
     });
 });
