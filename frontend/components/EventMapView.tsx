@@ -31,6 +31,17 @@ L.Icon.Default.mergeOptions({
     shadowUrl: markerShadow,
 });
 
+// #2046: Set-vs-Set containment without spreading either to an array — walks the smaller set and
+// early-returns on first shared member, so a large descendant/tagged set costs O(min(|a|,|b|)) in
+// the worst case instead of a full array materialize + linear scan.
+function setsIntersect<T>(a: Set<T>, b: Set<T>): boolean {
+    const [smaller, larger] = a.size <= b.size ? [a, b] : [b, a];
+    for (const item of smaller) {
+        if (larger.has(item)) return true;
+    }
+    return false;
+}
+
 const userLocationIcon = L.divIcon({
     className: '',
     html: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
@@ -126,7 +137,7 @@ const EventMapView: React.FC<EventMapViewProps> = ({ events }) => {
             if (!l.boundaryGeoJson) return false;
             if (taggedIds.has(l.id)) return true;
             const descendants = descendantIds.get(l.id);
-            return !!descendants && [...descendants].some(id => taggedIds.has(id));
+            return !!descendants && setsIntersect(descendants, taggedIds);
         });
     }, [events, locations, descendantIds]);
 
