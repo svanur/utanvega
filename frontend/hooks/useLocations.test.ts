@@ -64,3 +64,21 @@ describe('useLocationTree (#2018)', () => {
         expect(result.current.tree.map(n => n.slug)).toEqual(['austurland', 'vesturland']);
     });
 });
+
+// #2041: TrailMapView/EventMapView pass their own showLocationBoundaries-derived flag through so
+// CompetitionDetailPage/LocationDetailsPage's map view doesn't pick up a redundant
+// GET /api/v1/locations/tree fetch, mirroring useLocations' own `enabled` param (#1780).
+describe('useLocationTree enabled gating (#2041)', () => {
+    it('does not fetch when enabled is false', async () => {
+        const fetchSpy = vi.fn(() => Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve([]),
+        } as Response));
+        vi.stubGlobal('fetch', fetchSpy);
+
+        const { result } = renderHook(() => useLocationTree(false), { wrapper });
+
+        expect(result.current.tree).toEqual([]);
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+});

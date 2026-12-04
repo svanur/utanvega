@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router-dom';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import type { EventSummary } from '../hooks/useEvents';
-import { useLocations } from '../hooks/useLocations';
+import { useLocations, useLocationTree, LocationTreeNode } from '../hooks/useLocations';
 import { getCountdownColor, getCountdownLabel, isOngoingPastDayTwo } from '../utils/eventUtils';
 import { useLocalize } from '../utils/localize';
 import { geoJsonBoundaryToLatLngParts, getBoundaryPathOptions, SIMPLEMAPS_CC_BY_ATTRIBUTION } from './locationBoundary';
@@ -54,6 +54,11 @@ const EventMapView: React.FC<EventMapViewProps> = ({ events }) => {
     const loc = useLocalize();
     const theme = useTheme();
     const { locations } = useLocations();
+    // #2041: the location tree — walks a tagged sub-location (e.g. a municipality) up to its
+    // ancestor region so that region's boundary lights up too, mirroring TrailList.tsx's
+    // descendant-slug pattern for its own location filter dropdown (id-keyed here instead of
+    // slug-keyed, since EventSummary only carries locationId, not a location slug).
+    const { tree: locationTree } = useLocationTree();
     const [followMe, setFollowMe] = useState(false);
     const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
     // #1776: one location's boundary shape hovered (or tapped — Leaflet's default tap-to-open
@@ -90,17 +95,40 @@ const EventMapView: React.FC<EventMapViewProps> = ({ events }) => {
             .filter((e): e is NonNullable<typeof e> => e !== null);
     }, [events, locations]);
 
-    // #1776: distinct locations behind the current events that have a saved boundary
+    // #2041: id -> every descendant id (self excluded), flattened from the location tree — same
+    // pattern TrailList.tsx uses for its location filter dropdown, rebuilt independently here per
+    // #2041's explicit call against extracting a shared hook/util for it.
+    const descendantIds = useMemo(() => {
+        const descendants = new Map<string, Set<string>>();
+        function flatten(nodes: LocationTreeNode[]): string[] {
+            const allIds: string[] = [];
+            for (const node of nodes) {
+                const childIds = flatten(node.children);
+                descendants.set(node.id, new Set(childIds));
+                allIds.push(node.id, ...childIds);
+            }
+            return allIds;
+        }
+        flatten(locationTree);
+        return descendants;
+    }, [locationTree]);
+
+    // #1776/#2041: distinct locations behind the current events that have a saved boundary
     // (Location.boundaryGeoJson, #1705) — rendered as Polygon outlines alongside (not instead of)
     // the event pins above, adapting LocationsPage.tsx's boundary-overlay pattern (#1708) from
-    // "every location" to "every location among these events".
+    // "every location" to "every location among these events". A region whose boundary has an
+    // event tagged to a *descendant* location (e.g. a municipality) rather than the region itself
+    // still counts — #2041 — via descendantIds above, so a region only ever drops out when
+    // neither it nor any descendant has an event currently in view.
     const boundaryLocations = useMemo(() => {
-        const locationMap = new Map(locations.map(l => [l.id, l]));
-        const locationIds = new Set(events.map(e => e.locationId).filter((id): id is string => id != null));
-        return Array.from(locationIds)
-            .map(id => locationMap.get(id))
-            .filter((l): l is NonNullable<typeof l> & { boundaryGeoJson: string } => !!l?.boundaryGeoJson);
-    }, [events, locations]);
+        const taggedIds = new Set(events.map(e => e.locationId).filter((id): id is string => id != null));
+        return locations.filter((l): l is typeof l & { boundaryGeoJson: string } => {
+            if (!l.boundaryGeoJson) return false;
+            if (taggedIds.has(l.id)) return true;
+            const descendants = descendantIds.get(l.id);
+            return !!descendants && [...descendants].some(id => taggedIds.has(id));
+        });
+    }, [events, locations, descendantIds]);
 
     // #1764/#1776: a landsvæði Region boundary is simplemaps.com (CC BY 4.0) — surface that credit
     // whenever one is among the shapes currently rendered, same gate LocationsPage.tsx/
