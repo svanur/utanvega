@@ -743,7 +743,15 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                                         (sibling of CardActionArea, not a descendant) so toggling
                                         selection never fires the card's own navigate — placed at the
                                         opposite corner (top-left) so the two 44x44 targets never
-                                        overlap. */}
+                                        overlap.
+                                        #2035: Checkbox vs. IconButton have different default padding
+                                        (9px vs 8px) and the Checkbox needs an explicit borderRadius:
+                                        '50%' since it isn't circular by default. Verified by rendering
+                                        at 375px and 1440px that this doesn't cause a visible mismatch —
+                                        both controls end up with an identical 44x44 circle and a
+                                        centered 24x24 icon (10px offset each side), because the fixed
+                                        width/height overrides the default padding and both components
+                                        use the same flex-centering for their icon. No change needed. */}
                                     <Tooltip title={isSelected ? t('locations.deselectLocation') : t('locations.selectLocation')}>
                                         <Checkbox
                                             checked={isSelected}
