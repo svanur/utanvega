@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../hooks/usePageTitle';
 import {
@@ -173,6 +173,44 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
     // visible grid never drops an already-selected slug. Component state only, not the URL: this
     // page's selection is not meant to survive a reload, unlike the destination filter it feeds.
     const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
+
+    // #2037: InstallBanner (frontend/components/InstallBanner.tsx) is mounted globally in
+    // App.tsx and has no way to know this page's local selection state, so it can't size
+    // itself around the selection bar below. Publish the bar's height as a CSS custom
+    // property on the document root instead of wiring a new cross-component state channel
+    // — InstallBanner reads it to lift itself clear above the bar rather than overlapping
+    // it. Cleared on unmount/deselect so other pages/InstallBanner don't inherit a stale offset.
+    //
+    // Measured via ResizeObserver, not a hardcoded constant: review on this PR (#2037) flagged
+    // that a static px guess desyncs the moment the bar's content wraps (e.g. Icelandic's longer
+    // strings — the default locale — on a narrow viewport pushing the Stack to two lines), which
+    // re-opens exactly the overlap this fix targets. The same measured value also sizes the grid
+    // spacer below so the two never disagree the way #2038 describes.
+    const [selectionBarHeight, setSelectionBarHeight] = useState(0);
+    const selectionBarRef = useRef<HTMLDivElement | null>(null);
+    const isSelectionBarVisible = selectedSlugs.length > 0;
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const el = selectionBarRef.current;
+        if (!el) {
+            setSelectionBarHeight(0);
+            root.style.removeProperty('--locations-selection-bar-height');
+            return;
+        }
+        const measure = () => {
+            const height = el.offsetHeight;
+            setSelectionBarHeight(height);
+            root.style.setProperty('--locations-selection-bar-height', `${height}px`);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        return () => {
+            observer.disconnect();
+            root.style.removeProperty('--locations-selection-bar-height');
+        };
+    }, [isSelectionBarVisible]);
 
     const toggleSelected = (slug: string) => {
         setSelectedSlugs(prev => prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug]);
@@ -550,11 +588,18 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                     bottom edge from below — it sits above the grid, so it would just scroll off
                     the top like any other element) so it stays visible on long lists regardless
                     of scroll position. zIndex is pinned to theme.zIndex.appBar — one step below
-                    ScrollToTopButton's 1200 (Layout.tsx) and InstallBanner's 1300 — so either of
-                    those, if also visible, paints and receives clicks on top of this bar rather
-                    than this bar stealing their tap target. */}
+                    ScrollToTopButton's 1200 (Layout.tsx), so the FAB still paints and receives
+                    clicks on top of this bar's corner rather than this bar stealing its tap
+                    target. InstallBanner's 1300 used to sit above this bar's zIndex too, but
+                    being a full-width bottom overlay it fully covered this bar's controls rather
+                    than just a corner — #2037 fixed that by having InstallBanner read the
+                    --locations-selection-bar-height CSS var (set from the ResizeObserver above,
+                    not a hardcoded px guess, so Icelandic's longer strings wrapping this Stack
+                    to two lines on a narrow viewport can't desync it) and lift itself clear
+                    above this bar instead of relying on zIndex order alone. */}
                 {selectedSlugs.length > 0 && (
                     <Box
+                        ref={selectionBarRef}
                         sx={{
                             position: 'fixed',
                             bottom: 0,
@@ -597,8 +642,10 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                     </Box>
                 )}
                 {/* Reserve the space the fixed bar above occupies so it doesn't cover the last
-                    row of cards — matches the bar's own vertical footprint (py:1 + ~48px content). */}
-                {selectedSlugs.length > 0 && <Box sx={{ height: 72 }} aria-hidden="true" />}
+                    row of cards — sized from the same ResizeObserver measurement as the
+                    --locations-selection-bar-height CSS var above (not an independent px guess)
+                    so this spacer and the bar's real footprint can't drift apart (#2038). */}
+                {selectedSlugs.length > 0 && <Box sx={{ height: selectionBarHeight }} aria-hidden="true" />}
 
                 {/* Location Cards */}
                 <Grid container spacing={2}>

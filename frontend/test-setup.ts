@@ -12,3 +12,18 @@ import { vi } from 'vitest';
 if (typeof Element !== 'undefined') {
     Element.prototype.scrollIntoView = vi.fn();
 }
+
+// jsdom also has no ResizeObserver at all (unlike every real browser) — LocationsPage.tsx's
+// #2037 selection-bar-height measurement effect calls `new ResizeObserver(...)` on mount, which
+// throws ReferenceError there and aborts the render before LocationsPage.test.tsx's assertions
+// (selection bar text, Clear button, search input, etc.) ever see a finished tree. Same
+// `typeof` guard as above: setupFiles run for every test file regardless of jsdom opt-in, and
+// most of them never touch the DOM at all.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+    class ResizeObserverMock {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+    globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
+}
