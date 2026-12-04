@@ -174,6 +174,22 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
     // page's selection is not meant to survive a reload, unlike the destination filter it feeds.
     const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
 
+    // #2037: InstallBanner (frontend/components/InstallBanner.tsx) is mounted globally in
+    // App.tsx and has no way to know this page's local selection state, so it can't size
+    // itself around the selection bar below. Publish the bar's height as a CSS custom
+    // property on the document root instead of wiring a new cross-component state channel
+    // — InstallBanner reads it to lift itself clear above the bar rather than overlapping
+    // it. Cleared on unmount/deselect so other pages/InstallBanner don't inherit a stale offset.
+    useEffect(() => {
+        const root = document.documentElement;
+        if (selectedSlugs.length > 0) {
+            root.style.setProperty('--locations-selection-bar-height', '72px');
+        } else {
+            root.style.removeProperty('--locations-selection-bar-height');
+        }
+        return () => { root.style.removeProperty('--locations-selection-bar-height'); };
+    }, [selectedSlugs.length]);
+
     const toggleSelected = (slug: string) => {
         setSelectedSlugs(prev => prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug]);
     };
@@ -550,9 +566,13 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                     bottom edge from below — it sits above the grid, so it would just scroll off
                     the top like any other element) so it stays visible on long lists regardless
                     of scroll position. zIndex is pinned to theme.zIndex.appBar — one step below
-                    ScrollToTopButton's 1200 (Layout.tsx) and InstallBanner's 1300 — so either of
-                    those, if also visible, paints and receives clicks on top of this bar rather
-                    than this bar stealing their tap target. */}
+                    ScrollToTopButton's 1200 (Layout.tsx), so the FAB still paints and receives
+                    clicks on top of this bar's corner rather than this bar stealing its tap
+                    target. InstallBanner's 1300 used to sit above this bar's zIndex too, but
+                    being a full-width bottom overlay it fully covered this bar's controls rather
+                    than just a corner — #2037 fixed that by having InstallBanner read the
+                    --locations-selection-bar-height CSS var (set in the useEffect above) and
+                    lift itself clear above this bar instead of relying on zIndex order alone. */}
                 {selectedSlugs.length > 0 && (
                     <Box
                         sx={{
