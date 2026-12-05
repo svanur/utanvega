@@ -36,6 +36,7 @@ import { useAdminShortcuts, GO_TO_PAGES } from './hooks/useAdminShortcuts';
 import KeyboardIcon from '@mui/icons-material/Keyboard';
 import FeedbackIcon from '@mui/icons-material/Feedback';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
+import ShareIcon from '@mui/icons-material/Share';
 
 // Lazy-loaded pages (only the active page's chunk needs to load)
 const TrailsListPage = lazy(() => import('./pages/TrailsListPage'));
@@ -62,6 +63,7 @@ const TranslationHealth = lazy(() => import('./pages/TranslationHealth'));
 const RaceDayPage = lazy(() => import('./pages/RaceDayPage'));
 const FeedbackPage = lazy(() => import('./pages/FeedbackPage'));
 const AdventEntriesPage = lazy(() => import('./pages/AdventEntriesPage'));
+const SocialMediaPage = lazy(() => import('./pages/SocialMediaPage'));
 const EventDetailPage = lazy(() => import('./pages/EventDetailPage'));
 const EventWizardPage = lazy(() => import('./pages/EventWizardPage'));
 
@@ -102,6 +104,7 @@ const PAGE_PATHS: Record<PageKey, string> = {
   'race-day': '/race-day',
   feedback: '/feedback',
   'advent-entries': '/advent-entries',
+  'social-media': '/social-media',
 };
 
 function pathToPage(pathname: string): PageKey {
@@ -320,6 +323,7 @@ function AdminContent() {
               { key: 'analytics' as const,           icon: <BarChartIcon />,                                  label: 'Analytics' },
               { key: 'hero-themes' as const,         icon: <ViewDayOutlinedIcon />,                           label: 'Hero Themes' },
               { key: 'sponsors' as const,            icon: <ImageOutlinedIcon />,                             label: 'Sponsors' },
+              { key: 'social-media' as const,        icon: <ShareIcon />,                                     label: 'Social Media' },
               { key: 'pools' as const,               icon: <PoolIcon />,                                      label: 'Pools' },
             ].map(item => {
               const mnemonic = Object.entries(GO_TO_PAGES).find(([, v]) => v === item.key)?.[0];
@@ -403,6 +407,8 @@ function AdminContent() {
             <HeroThemesPage />
           ) : currentPage === 'sponsors' ? (
             <SponsorsPage />
+          ) : currentPage === 'social-media' ? (
+            <SocialMediaPage />
           ) : currentPage === 'pools' ? (
             <PoolsPage />
           ) : currentPage === 'organizers' ? (
