@@ -37,10 +37,12 @@ import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import MapIcon from '@mui/icons-material/Map';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
+import ShareIcon from '@mui/icons-material/Share';
 import TranslateIcon from '@mui/icons-material/Translate';
 import { useLocations, type LocationType } from '../../hooks/useLocations';
 import { useOrganizers } from '../../hooks/useOrganizers';
 import { useTags, type TagDto } from '../../hooks/useTags';
+import EventSocialCardDialog from './EventSocialCardDialog';
 import GpxMapPicker from '../GpxMapPicker';
 import type {
   ActivityType,
@@ -276,6 +278,7 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
     && !form.gpxPointLat && !form.gpxPointLng;
   const { organizers } = useOrganizers();
   const [showMapPicker, setShowMapPicker] = useState(false);
+  const [showSocialCard, setShowSocialCard] = useState(false);
 
   // allTags deliberately excluded — see the backfill effect right below for why folding it into
   // this dependency array hangs the component rather than just reading stale data.
@@ -728,7 +731,14 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
           section (multi-select, disableCloseOnSelect, colour-dot renderOption, coloured Chip
           renderTags). #1950 */}
       <Divider sx={{ my: 2 }} />
-      <SectionLabel><TagIcon sx={{ fontSize: 18, mr: 0.5, verticalAlign: 'text-bottom' }} />Tags</SectionLabel>
+      <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <SectionLabel><TagIcon sx={{ fontSize: 18, mr: 0.5, verticalAlign: 'text-bottom' }} />Tags</SectionLabel>
+        {/* #1991: single-event sibling to SocialMediaPage.tsx's month-roundup card — opens a
+            dialog that draws this event's own name/date/location/tags as a 1080x1080 PNG. */}
+        <Button size="small" variant="outlined" startIcon={<ShareIcon fontSize="small" />} onClick={() => setShowSocialCard(true)}>
+          Generate social card
+        </Button>
+      </Stack>
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Autocomplete
           multiple size="small" disableCloseOnSelect
@@ -781,6 +791,12 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
           {form.alertMessage}
         </Alert>
       )}
+
+      <EventSocialCardDialog
+        open={showSocialCard}
+        event={event}
+        onClose={() => setShowSocialCard(false)}
+      />
 
       <GpxMapPicker
         open={showMapPicker}
