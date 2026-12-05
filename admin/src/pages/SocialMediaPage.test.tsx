@@ -289,10 +289,19 @@ describe('filterNextMonthEvents', () => {
         expect(filterNextMonthEvents([ev], month)).toEqual([]);
     });
 
-    it('excludes Cancelled and Hidden events that would otherwise match', () => {
+    it('excludes Cancelled, Hidden and Unlisted events that would otherwise match', () => {
         const cancelled = makeEvent({ id: 'a', name: 'Cancelled', nextEditionDate: '2026-03-10T00:00:00Z', status: 'Cancelled' });
         const hidden = makeEvent({ id: 'b', name: 'Hidden', nextEditionDate: '2026-03-10T00:00:00Z', status: 'Hidden' });
-        expect(filterNextMonthEvents([cancelled, hidden], month)).toEqual([]);
+        const unlisted = makeEvent({ id: 'c', name: 'Unlisted', nextEditionDate: '2026-03-10T00:00:00Z', status: 'Unlisted' });
+        expect(filterNextMonthEvents([cancelled, hidden, unlisted], month)).toEqual([]);
+    });
+
+    it('excludes an Active event whose upcoming edition is effectively cancelled', () => {
+        const ev = makeEvent({
+            id: 'a', name: 'Effectively Cancelled', nextEditionDate: '2026-03-10T00:00:00Z',
+            status: 'Active', editionEffectiveCancelled: true,
+        });
+        expect(filterNextMonthEvents([ev], month)).toEqual([]);
     });
 
     it('sorts matches earliest-first by nextEditionDate', () => {
