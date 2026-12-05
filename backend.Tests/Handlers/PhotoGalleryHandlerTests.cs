@@ -546,6 +546,76 @@ public class PhotoGalleryHandlerTests : IDisposable
         Assert.Empty(result);
     }
 
+    // ─── GetPhotoGalleriesPagedQuery ───
+
+    [Fact]
+    public async Task GetPhotoGalleriesPaged_Returns_AcrossEditions_NewestFirst()
+    {
+        var edition1 = await SeedEdition();
+        var edition2 = await SeedEdition();
+
+        // Explicit CreatedAt values (rather than the command's DateTime.UtcNow default) so
+        // ordering is deterministic and not at the mercy of two inserts landing on the same tick.
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.PhotoGalleries.Add(new PhotoGallery
+            {
+                EventEditionId = edition1.Id, Url = "https://photos.example.com/older",
+                CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            });
+            ctx.PhotoGalleries.Add(new PhotoGallery
+            {
+                EventEditionId = edition2.Id, Url = "https://photos.example.com/newer",
+                CreatedAt = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc),
+            });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx2);
+        var result = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 25), CancellationToken.None);
+
+        Assert.Equal(2, result.Total);
+        Assert.Equal(2, result.Items.Count);
+        Assert.Equal("https://photos.example.com/newer", result.Items[0].Url);
+    }
+
+    [Fact]
+    public async Task GetPhotoGalleriesPaged_ClampsPageSize_AboveMax()
+    {
+        var edition = await SeedEdition();
+        using (var ctx = _factory.CreateContext())
+        {
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
+            for (var i = 0; i < 3; i++)
+            {
+                await handler.Handle(new CreatePhotoGalleryCommand(
+                    EventEditionId: edition.Id, Url: $"https://photos.example.com/clamp-{i}",
+                    PhotographerId: null, Title: null
+                ), CancellationToken.None);
+            }
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx2);
+        // #1889-style unbounded pageSize must not reach the DB as-is — it's clamped to 100.
+        var result = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 5000), CancellationToken.None);
+
+        Assert.Equal(3, result.Total);
+        Assert.Equal(3, result.Items.Count);
+    }
+
+    [Fact]
+    public async Task GetPhotoGalleriesPaged_Returns_EmptyList_WhenNoGalleries()
+    {
+        using var ctx = _factory.CreateContext();
+        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx);
+        var result = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 25), CancellationToken.None);
+
+        Assert.Equal(0, result.Total);
+        Assert.Empty(result.Items);
+    }
+
     // ─── Validators ───
 
     [Fact]

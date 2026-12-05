@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Utanvega.Backend.Application.PhotoGalleries;
 using Utanvega.Backend.Core.Entities;
 using Utanvega.Backend.Tests.WebHost;
 
@@ -108,5 +109,44 @@ public class PhotoGalleryEndpointTests : IDisposable
             new { EventEditionId = editionId, Url = "https://photos.example.com/non-admin", PhotographerId = (Guid?)null, Title = (string?)null });
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    // ─── GET /api/v1/admin/photo-galleries (#1990) ───
+
+    [Fact]
+    public async Task GetPhotoGalleriesPaged_AnonymousRequest_IsRejected()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync("/api/v1/admin/photo-galleries");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetPhotoGalleriesPaged_NonAdminRole_IsForbidden()
+    {
+        var client = _factory.CreateAuthenticatedClient("some-user", role: "member");
+        var response = await client.GetAsync("/api/v1/admin/photo-galleries");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetPhotoGalleriesPaged_AdminRequest_ReturnsPagedResults()
+    {
+        var editionId = await SeedEditionAsync();
+        using (var db = _factory.CreateDbContext())
+        {
+            db.PhotoGalleries.Add(new PhotoGallery { EventEditionId = editionId, Url = "https://photos.example.com/paged-1" });
+            db.PhotoGalleries.Add(new PhotoGallery { EventEditionId = editionId, Url = "https://photos.example.com/paged-2" });
+            await db.SaveChangesAsync();
+        }
+
+        var client = _factory.CreateAuthenticatedClient("admin-user");
+        var response = await client.GetAsync("/api/v1/admin/photo-galleries?page=1&pageSize=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<GetPhotoGalleriesPagedResult>();
+        Assert.NotNull(result);
+        Assert.Equal(2, result!.Total);
+        Assert.Single(result.Items);
     }
 }

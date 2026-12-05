@@ -171,3 +171,26 @@ export function usePhotoGalleries(editionId: string | null, onMutated?: () => vo
 
     return { galleries, loading, error, refresh: invalidate, createPhotoGallery, updatePhotoGallery, updatePhotoGalleriesBatch, deletePhotoGallery };
 }
+
+export interface PagedPhotoGalleriesResult {
+    items: PhotoGalleryDto[];
+    total: number;
+}
+
+const photoGalleriesListQueryKey = (page: number, pageSize: number) => ['admin', 'photo-galleries', 'list', page, pageSize] as const;
+
+// Edition-agnostic counterpart to usePhotoGalleries: backs the Social Media background picker
+// (#1990), which needs a library to browse across every edition's uploaded photos rather than
+// one edition's own gallery. Read-only — no create/update/delete, those stay in usePhotoGalleries
+// and usePhotoGalleriesByPhotographer, scoped to where a photo was actually uploaded.
+export function usePhotoGalleriesList(page = 1, pageSize = 100) {
+    const { data, isLoading: loading, error: queryError } = useQuery({
+        queryKey: photoGalleriesListQueryKey(page, pageSize),
+        queryFn: () => apiFetch<PagedPhotoGalleriesResult>(`/api/v1/admin/photo-galleries?page=${page}&pageSize=${pageSize}`),
+        staleTime: 30_000,
+    });
+
+    const error = queryError instanceof Error ? queryError.message : queryError ? 'Unknown error' : null;
+
+    return { galleries: data?.items ?? [], total: data?.total ?? 0, loading, error };
+}

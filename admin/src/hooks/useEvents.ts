@@ -177,6 +177,11 @@ export interface EventSummaryDto {
     // #1950: optional/nullable to match backend's `List<TagInfoDto>? Tags = null` — existing
     // fixtures across the test suite that predate this field compile unchanged.
     tags?: EventTagInfo[] | null;
+    // #1990: the relevant/current edition's registration-opens date — needed by the Social Media
+    // page to filter "events that opened registration this month" without a per-edition fetch.
+    // Optional/nullable for the same reason as `tags` above — backend's `DateTime? RegistrationOpens
+    // = null` is nullable, and marking it optional here keeps pre-existing fixtures compiling.
+    registrationOpens?: string | null;
 }
 
 export interface EventDetailDto extends EventSummaryDto {
