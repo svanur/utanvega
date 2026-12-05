@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
-import SocialMediaPage from './SocialMediaPage';
+import SocialMediaPage, { drawCard, filterNextMonthEvents } from './SocialMediaPage';
 import type { EventSummaryDto } from '../hooks/useEvents';
 
 // SocialMediaPage transitively imports hooks/api.ts via useEvents/usePhotoGalleriesList, which
@@ -222,5 +222,151 @@ describe('SocialMediaPage', () => {
         // The card must still render (gradient fallback), just with the warning shown alongside it
         // — the bug was the silent fallback, not the fallback itself.
         expect(screen.getByTestId('social-media-canvas')).toBeTruthy();
+    });
+
+    // #1992 — the "Events Next Month" mode, alongside the pre-existing "Registration Opened" one.
+    describe('Events Next Month mode', () => {
+        const nextMonth = now.add(1, 'month').startOf('month');
+        const nextMonthLabel = nextMonth.format('MMMM YYYY');
+
+        function switchToNextMonthTab() {
+            fireEvent.click(screen.getByRole('tab', { name: 'Events Next Month' }));
+        }
+
+        it('shows an explicit empty state when no event falls in the default (next) month', async () => {
+            apiFetchMock.mockImplementation((endpoint: string) => {
+                if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([]);
+                if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [], total: 0 });
+                return Promise.resolve([]);
+            });
+
+            renderPage();
+            switchToNextMonthTab();
+
+            await waitFor(() => expect(screen.getByText(`No events found in ${nextMonthLabel}.`)).toBeTruthy());
+            expect(screen.queryByTestId('social-media-canvas')).toBeNull();
+        });
+
+        it('renders the canvas (not the empty state) once a matching event exists, and keeps the Registration Opened month independent of this tab', async () => {
+            const inMonth = makeEvent({ id: 'in-month', name: 'Next Month Race', nextEditionDate: nextMonth.date(10).toISOString() });
+
+            apiFetchMock.mockImplementation((endpoint: string) => {
+                if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([inMonth]);
+                if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [], total: 0 });
+                return Promise.resolve([]);
+            });
+
+            renderPage();
+            // Default tab (Registration Opened) sees no matching event — none of this fixture's
+            // events have registrationOpens set.
+            await waitFor(() => expect(screen.getByText(`No events opened registration in ${currentMonthLabel}.`)).toBeTruthy());
+
+            switchToNextMonthTab();
+            await waitFor(() => expect(screen.getByTestId('social-media-canvas')).toBeTruthy());
+            expect(screen.queryByText(/No events found/)).toBeNull();
+
+            // Switching back shows the Registration Opened tab's own (independent) month state
+            // again, unaffected by having visited the other tab.
+            fireEvent.click(screen.getByRole('tab', { name: 'Registration Opened' }));
+            await waitFor(() => expect(screen.getByText(`No events opened registration in ${currentMonthLabel}.`)).toBeTruthy());
+        });
+    });
+});
+
+// Pure filtering/sorting/exclusion logic for "Events Next Month" — tested directly rather than
+// through a render, since jsdom has no real canvas 2d implementation to assert drawn content
+// against (see EventSocialCardDialog.test.tsx's fakeCtx comment for the same constraint there).
+describe('filterNextMonthEvents', () => {
+    const month = dayjs('2026-03-01');
+
+    it('includes an event whose nextEditionDate falls within the selected month', () => {
+        const ev = makeEvent({ id: 'a', name: 'In Month', nextEditionDate: '2026-03-15T00:00:00Z' });
+        expect(filterNextMonthEvents([ev], month).map(m => m.id)).toEqual(['a']);
+    });
+
+    it('excludes an event whose nextEditionDate falls outside the selected month', () => {
+        const ev = makeEvent({ id: 'a', name: 'Out Of Month', nextEditionDate: '2026-04-15T00:00:00Z' });
+        expect(filterNextMonthEvents([ev], month)).toEqual([]);
+    });
+
+    it('excludes Cancelled, Hidden and Unlisted events that would otherwise match', () => {
+        const cancelled = makeEvent({ id: 'a', name: 'Cancelled', nextEditionDate: '2026-03-10T00:00:00Z', status: 'Cancelled' });
+        const hidden = makeEvent({ id: 'b', name: 'Hidden', nextEditionDate: '2026-03-10T00:00:00Z', status: 'Hidden' });
+        const unlisted = makeEvent({ id: 'c', name: 'Unlisted', nextEditionDate: '2026-03-10T00:00:00Z', status: 'Unlisted' });
+        expect(filterNextMonthEvents([cancelled, hidden, unlisted], month)).toEqual([]);
+    });
+
+    it('excludes an Active event whose upcoming edition is effectively cancelled', () => {
+        const ev = makeEvent({
+            id: 'a', name: 'Effectively Cancelled', nextEditionDate: '2026-03-10T00:00:00Z',
+            status: 'Active', editionEffectiveCancelled: true,
+        });
+        expect(filterNextMonthEvents([ev], month)).toEqual([]);
+    });
+
+    it('sorts matches earliest-first by nextEditionDate', () => {
+        const later = makeEvent({ id: 'later', name: 'Later', nextEditionDate: '2026-03-20T00:00:00Z' });
+        const earlier = makeEvent({ id: 'earlier', name: 'Earlier', nextEditionDate: '2026-03-05T00:00:00Z' });
+        expect(filterNextMonthEvents([later, earlier], month).map(m => m.id)).toEqual(['earlier', 'later']);
+    });
+
+    it('includes a multi-day event whose endDisplayDate (not nextEditionDate) falls in the month', () => {
+        const spansIntoMonth = makeEvent({
+            id: 'a', name: 'Spans In', nextEditionDate: '2026-02-28T00:00:00Z', endDisplayDate: '2026-03-02T00:00:00Z',
+        });
+        const result = filterNextMonthEvents([spansIntoMonth], month);
+        expect(result.map(m => m.id)).toEqual(['a']);
+        expect(result[0].endDate?.format('YYYY-MM-DD')).toBe('2026-03-02');
+    });
+});
+
+describe('drawCard', () => {
+    // Minimal CanvasRenderingContext2D stand-in, same approach as
+    // EventSocialCardDialog.test.tsx's fakeCtx — records drawn text so assertions can check
+    // *content*, since jsdom itself has no real canvas 2d implementation to inspect.
+    function fakeCtx() {
+        const fillTextCalls: string[] = [];
+        const ctx = {
+            fillStyle: '',
+            font: '',
+            textAlign: 'center' as CanvasTextAlign,
+            globalAlpha: 1,
+            measureText: (text: string) => ({ width: text.length * 10 }) as TextMetrics,
+            fillText: (text: string) => { fillTextCalls.push(text); },
+            fillRect: () => {},
+            createLinearGradient: () => ({ addColorStop: () => {} }),
+            beginPath: () => {},
+            moveTo: () => {},
+            lineTo: () => {},
+            quadraticCurveTo: () => {},
+            closePath: () => {},
+            fill: () => {},
+        };
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, fillTextCalls };
+    }
+
+    function fakeCanvas(ctx: CanvasRenderingContext2D) {
+        return { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    }
+
+    it('draws a heading distinct from the registration-opened mode, plus each event name and date', () => {
+        const { ctx, fillTextCalls } = fakeCtx();
+        drawCard(fakeCanvas(ctx), 'EVENTS IN MARCH 2026', [
+            { id: 'a', name: 'Spring Trail Race', date: dayjs('2026-03-15') },
+        ], null, null);
+
+        expect(fillTextCalls).toContain('EVENTS IN MARCH 2026');
+        expect(fillTextCalls).not.toContain('EVENTS THAT OPENED REGISTRATION IN MARCH 2026');
+        expect(fillTextCalls).toContain('Spring Trail Race');
+        expect(fillTextCalls).toContain('15 Mar');
+    });
+
+    it('draws a date range when the event has an endDate (multi-day event)', () => {
+        const { ctx, fillTextCalls } = fakeCtx();
+        drawCard(fakeCanvas(ctx), 'EVENTS IN MARCH 2026', [
+            { id: 'a', name: 'Multi-Day Trek', date: dayjs('2026-02-28'), endDate: dayjs('2026-03-02') },
+        ], null, null);
+
+        expect(fillTextCalls).toContain('28 Feb – 2 Mar');
     });
 });

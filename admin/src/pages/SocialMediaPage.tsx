@@ -9,6 +9,8 @@ import {
     Snackbar,
     Stack,
     Switch,
+    Tab,
+    Tabs,
     Tooltip,
     Typography,
     useTheme,
@@ -17,7 +19,7 @@ import ShareIcon from '@mui/icons-material/Share';
 import DownloadIcon from '@mui/icons-material/Download';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEvents } from '../hooks/useEvents';
+import { useEvents, type EventSummaryDto } from '../hooks/useEvents';
 import { usePhotoGalleriesList, type PhotoGalleryDto } from '../hooks/usePhotoGalleries';
 import { getActivityTheme, drawBackground, drawRoundRect, wrapText } from '../utils/cardCanvas';
 
@@ -27,15 +29,63 @@ const CARD_HEIGHT = 1080;
 // unlike frontend's siteForHostname/loadBrandImage — see cardCanvas.ts's header comment).
 const BRAND_TEXT = 'hlaupadagskra.is';
 
-interface MatchingEvent {
+// #1992: a second card mode alongside the original "registration opened" one. Each mode owns its
+// own month (they're independent pickers — see registrationMonth/nextMonthMonth below) and its
+// own heading/filename/empty-state text, but shares the same drawCard/handleSave/background-picker
+// plumbing so the two stay visually and behaviorally consistent.
+type CardMode = 'registrationOpened' | 'eventsNextMonth';
+
+export interface MatchingEvent {
     id: string;
     name: string;
     date: Dayjs;
+    // Only set when the event's endDisplayDate differs from its start (a multi-day event) — the
+    // single-date modes (registration-opened) never populate this.
+    endDate?: Dayjs;
 }
 
-function drawCard(
+// Exported (alongside drawCard below) so the filtering/sorting/exclusion rules can be unit-tested
+// directly, without going through a React render — jsdom has no real canvas 2d implementation to
+// assert drawn content against (see EventSocialCardDialog.test.tsx's fakeCtx comment), so pulling
+// the pure logic out of the component is what makes it testable at all.
+export function filterRegistrationOpenedEvents(events: EventSummaryDto[], month: Dayjs): MatchingEvent[] {
+    return events
+        .filter((ev): ev is typeof ev & { registrationOpens: string } => !!ev.registrationOpens && dayjs(ev.registrationOpens).isSame(month, 'month'))
+        .map(ev => ({ id: ev.id, name: ev.name, date: dayjs(ev.registrationOpens) }))
+        .sort((a, b) => a.date.valueOf() - b.date.valueOf());
+}
+
+// #1992: events whose edition falls in (or overlaps, for multi-day events) the selected month.
+// Visibility mirrors EventsListPage's existing scheduling-view rule (EventsListPage.tsx:902,1021) —
+// Cancelled, Hidden and Unlisted events never qualify, nor does an event whose upcoming edition is
+// effectively cancelled (editionEffectiveCancelled is edition-level, independent of ev.status — an
+// Active event can still have its relevant edition effectively cancelled). A multi-day event's date
+// range is [nextEditionDate, endDisplayDate ?? nextEditionDate]; it qualifies if that range overlaps
+// the selected month at all, even if only its end (or only its start) falls inside it.
+export function filterNextMonthEvents(events: EventSummaryDto[], month: Dayjs): MatchingEvent[] {
+    const monthStart = month.startOf('month');
+    const monthEnd = month.endOf('month');
+    return events
+        .filter(ev => ev.status !== 'Cancelled' && ev.status !== 'Hidden' && ev.status !== 'Unlisted' && !ev.editionEffectiveCancelled)
+        .filter((ev): ev is typeof ev & { nextEditionDate: string } => !!ev.nextEditionDate)
+        .map(ev => {
+            const start = dayjs(ev.nextEditionDate);
+            const end = ev.endDisplayDate ? dayjs(ev.endDisplayDate) : start;
+            return { ev, start, end };
+        })
+        .filter(({ start, end }) => end.valueOf() >= monthStart.valueOf() && start.valueOf() <= monthEnd.valueOf())
+        .sort((a, b) => a.start.valueOf() - b.start.valueOf())
+        .map(({ ev, start, end }) => ({
+            id: ev.id,
+            name: ev.name,
+            date: start,
+            endDate: end.isSame(start, 'day') ? undefined : end,
+        }));
+}
+
+export function drawCard(
     canvas: HTMLCanvasElement,
-    monthLabel: string,
+    heading: string,
     events: MatchingEvent[],
     backgroundImage: HTMLImageElement | null,
     creditText: string | null,
@@ -85,7 +135,7 @@ function drawCard(
 
     ctx.font = '900 56px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.fillStyle = accent;
-    const headingLines = wrapText(ctx, `EVENTS THAT OPENED REGISTRATION IN ${monthLabel.toUpperCase()}`, W - 140);
+    const headingLines = wrapText(ctx, heading, W - 140);
     for (const line of headingLines) {
         ctx.fillText(line, W / 2, y);
         y += 68;
@@ -102,7 +152,8 @@ function drawCard(
         }
         ctx.font = '36px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
         ctx.fillStyle = subtextColor;
-        ctx.fillText(ev.date.format('D MMM'), W / 2, y);
+        const dateLabel = ev.endDate ? `${ev.date.format('D MMM')} – ${ev.endDate.format('D MMM')}` : ev.date.format('D MMM');
+        ctx.fillText(dateLabel, W / 2, y);
         y += 70;
     }
 
@@ -160,7 +211,13 @@ function BackgroundTile({ label, imageUrl, selected, onClick }: { label: string;
 
 export default function SocialMediaPage() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [month, setMonth] = useState<Dayjs>(dayjs().startOf('month'));
+    const [mode, setMode] = useState<CardMode>('registrationOpened');
+    // Each mode keeps its own month state, per #1992 ("independent of the existing mode's month
+    // picker state") — switching tabs doesn't reset or share the other mode's picked month.
+    const [registrationMonth, setRegistrationMonth] = useState<Dayjs>(dayjs().startOf('month'));
+    const [nextMonthMonth, setNextMonthMonth] = useState<Dayjs>(dayjs().add(1, 'month').startOf('month'));
+    const month = mode === 'registrationOpened' ? registrationMonth : nextMonthMonth;
+    const setMonth = mode === 'registrationOpened' ? setRegistrationMonth : setNextMonthMonth;
     const [backgroundId, setBackgroundId] = useState<string | null>(null);
     const [creditPhotographer, setCreditPhotographer] = useState(true);
     const [backgroundImage, setBackgroundImage] = useState<HTMLImageElement | null>(null);
@@ -179,12 +236,24 @@ export default function SocialMediaPage() {
         [galleries, backgroundId],
     );
 
-    const matchingEvents = useMemo<MatchingEvent[]>(() => {
-        return events
-            .filter((ev): ev is typeof ev & { registrationOpens: string } => !!ev.registrationOpens && dayjs(ev.registrationOpens).isSame(month, 'month'))
-            .map(ev => ({ id: ev.id, name: ev.name, date: dayjs(ev.registrationOpens) }))
-            .sort((a, b) => a.date.valueOf() - b.date.valueOf());
-    }, [events, month]);
+    const registrationOpenedEvents = useMemo(
+        () => filterRegistrationOpenedEvents(events, registrationMonth),
+        [events, registrationMonth],
+    );
+    const nextMonthEvents = useMemo(
+        () => filterNextMonthEvents(events, nextMonthMonth),
+        [events, nextMonthMonth],
+    );
+
+    const matchingEvents = mode === 'registrationOpened' ? registrationOpenedEvents : nextMonthEvents;
+
+    const heading = mode === 'registrationOpened'
+        ? `EVENTS THAT OPENED REGISTRATION IN ${month.format('MMMM YYYY').toUpperCase()}`
+        : `EVENTS IN ${month.format('MMMM YYYY').toUpperCase()}`;
+    const filenamePrefix = mode === 'registrationOpened' ? 'registration-opened' : 'events-next-month';
+    const emptyMessage = mode === 'registrationOpened'
+        ? `No events opened registration in ${month.format('MMMM YYYY')}.`
+        : `No events found in ${month.format('MMMM YYYY')}.`;
 
     // Load the selected background image into an HTMLImageElement whenever the pick changes —
     // crossOrigin is set before `src` so a CORS-enabled source doesn't taint the canvas and block
@@ -213,14 +282,14 @@ export default function SocialMediaPage() {
         const frame = requestAnimationFrame(() => {
             drawCard(
                 canvas,
-                month.format('MMMM YYYY'),
+                heading,
                 matchingEvents,
                 backgroundImage,
                 showCredit ? (selectedGallery?.photographerName ?? null) : null,
             );
         });
         return () => cancelAnimationFrame(frame);
-    }, [matchingEvents, month, backgroundImage, showCredit, selectedGallery]);
+    }, [matchingEvents, heading, backgroundImage, showCredit, selectedGallery]);
 
     const handleSave = useCallback(() => {
         const canvas = canvasRef.current;
@@ -230,12 +299,12 @@ export default function SocialMediaPage() {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `registration-opened-${month.format('YYYY-MM')}.png`;
+            a.download = `${filenamePrefix}-${month.format('YYYY-MM')}.png`;
             a.click();
             URL.revokeObjectURL(url);
             setSnackbar('Image saved!');
         }, 'image/png');
-    }, [month]);
+    }, [filenamePrefix, month]);
 
     return (
         <Box sx={{ maxWidth: 1000, mx: 'auto', p: { xs: 1, sm: 3 } }}>
@@ -243,9 +312,20 @@ export default function SocialMediaPage() {
                 <ShareIcon color="primary" />
                 <Typography variant="h5" fontWeight={700}>Social Media</Typography>
             </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                Generate an Instagram-ready graphic of events that opened registration in a given month.
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                Generate an Instagram-ready graphic of events that opened registration in a given
+                month, or of events happening in an upcoming month.
             </Typography>
+
+            <Tabs
+                value={mode}
+                onChange={(_, value: CardMode) => setMode(value)}
+                variant="fullWidth"
+                sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
+            >
+                <Tab value="registrationOpened" label="Registration Opened" sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' } }} />
+                <Tab value="eventsNextMonth" label="Events Next Month" sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' } }} />
+            </Tabs>
 
             <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 3 }}>
                 <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0 }}>
@@ -322,7 +402,7 @@ export default function SocialMediaPage() {
                         </Box>
                     ) : matchingEvents.length === 0 ? (
                         <Alert severity="info" sx={{ width: '100%' }}>
-                            No events opened registration in {month.format('MMMM YYYY')}.
+                            {emptyMessage}
                         </Alert>
                     ) : (
                         <canvas
