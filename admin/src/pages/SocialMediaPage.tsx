@@ -164,6 +164,11 @@ export default function SocialMediaPage() {
     const [backgroundId, setBackgroundId] = useState<string | null>(null);
     const [creditPhotographer, setCreditPhotographer] = useState(true);
     const [backgroundImage, setBackgroundImage] = useState<HTMLImageElement | null>(null);
+    // #1990 review: a non-CORS-friendly URL (PhotoGalleryManager's URL field has no host
+    // restriction) makes the image load fail silently, so the card used to fall back to the
+    // gradient with no indication anything was wrong — even though the picker thumbnail (a plain
+    // <img>, unaffected by crossOrigin) still rendered it fine. This surfaces that failure.
+    const [backgroundLoadError, setBackgroundLoadError] = useState(false);
     const [snackbar, setSnackbar] = useState('');
 
     const { events, loading: eventsLoading } = useEvents();
@@ -192,8 +197,8 @@ export default function SocialMediaPage() {
         let cancelled = false;
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => { if (!cancelled) setBackgroundImage(img); };
-        img.onerror = () => { if (!cancelled) setBackgroundImage(null); };
+        img.onload = () => { if (!cancelled) { setBackgroundImage(img); setBackgroundLoadError(false); } };
+        img.onerror = () => { if (!cancelled) { setBackgroundImage(null); setBackgroundLoadError(true); } };
         img.src = selectedGallery.url;
         return () => { cancelled = true; };
     }, [selectedGallery]);
@@ -264,7 +269,7 @@ export default function SocialMediaPage() {
                                         label="No background (gradient)"
                                         imageUrl={null}
                                         selected={backgroundId === null}
-                                        onClick={() => { setBackgroundId(null); setBackgroundImage(null); }}
+                                        onClick={() => { setBackgroundId(null); setBackgroundImage(null); setBackgroundLoadError(false); }}
                                     />
                                     {galleries.map(g => (
                                         <BackgroundTile
@@ -272,10 +277,15 @@ export default function SocialMediaPage() {
                                             label={g.photographerName ? `Photo by ${g.photographerName}` : 'Photo'}
                                             imageUrl={g.url}
                                             selected={backgroundId === g.id}
-                                            onClick={() => setBackgroundId(g.id)}
+                                            onClick={() => { setBackgroundId(g.id); setBackgroundLoadError(false); }}
                                         />
                                     ))}
                                 </Box>
+                            )}
+                            {backgroundLoadError && (
+                                <Alert severity="warning" sx={{ mt: 1 }}>
+                                    Couldn't load the selected background image — showing the gradient background instead.
+                                </Alert>
                             )}
                         </Box>
 

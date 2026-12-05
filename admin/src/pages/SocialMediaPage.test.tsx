@@ -85,9 +85,12 @@ const otherMonth = now.month() === 0 ? now.add(1, 'month') : now.subtract(1, 'mo
 const otherMonthName = otherMonth.format('MMMM'); // for the month-picker's aria-label
 
 describe('SocialMediaPage', () => {
+    const OriginalImage = globalThis.Image;
+
     afterEach(() => {
         cleanup();
         apiFetchMock.mockReset();
+        globalThis.Image = OriginalImage;
     });
 
     it('shows an explicit empty state when no event opened registration in the selected month', async () => {
@@ -173,5 +176,51 @@ describe('SocialMediaPage', () => {
         });
 
         expect(toBlobSpy).toHaveBeenCalledWith(expect.any(Function), 'image/png');
+    });
+
+    // #1990 round-1 review: a picked background hosted on a non-CORS-friendly host makes the
+    // `crossOrigin='anonymous'` image load fail — jsdom's own Image never fires onload/onerror
+    // for network URLs, so this stubs a minimal Image that always fails, the same as a real
+    // browser would for that host.
+    it('shows a visible warning (not a silent gradient fallback) when the background image fails to load', async () => {
+        const inMonth = makeEvent({ id: 'in-month', name: 'In-Month Race', registrationOpens: now.date(10).toISOString() });
+        const gallery = {
+            id: 'gal-1', eventEditionId: 'edition-1', url: 'https://no-cors.example.com/photo.jpg',
+            photographerId: null, photographerName: null, title: null, titleEn: null,
+            sortOrder: 0, createdAt: '2024-01-01T00:00:00Z', createdBy: null,
+        };
+
+        apiFetchMock.mockImplementation((endpoint: string) => {
+            if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([inMonth]);
+            if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [gallery], total: 1 });
+            return Promise.resolve([]);
+        });
+
+        class FailingImage {
+            onload: (() => void) | null = null;
+            onerror: (() => void) | null = null;
+            crossOrigin = '';
+            width = 0;
+            height = 0;
+            set src(_value: string) {
+                setTimeout(() => this.onerror?.(), 0);
+            }
+        }
+        // @ts-expect-error — minimal stand-in; jsdom's real Image never fires onload/onerror for
+        // network URLs at all, so the component's failure path would otherwise be untestable.
+        globalThis.Image = FailingImage;
+
+        renderPage();
+
+        const photoThumb = await screen.findByAltText('Photo');
+        await act(async () => {
+            fireEvent.click(photoThumb);
+        });
+
+        await waitFor(() => expect(screen.getByText(/couldn't load the selected background image/i)).toBeTruthy());
+
+        // The card must still render (gradient fallback), just with the warning shown alongside it
+        // — the bug was the silent fallback, not the fallback itself.
+        expect(screen.getByTestId('social-media-canvas')).toBeTruthy();
     });
 });
