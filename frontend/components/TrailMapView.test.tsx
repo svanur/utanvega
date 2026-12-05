@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Trail } from '../hooks/useTrails';
-import type { Location } from '../hooks/useLocations';
+import type { Location, LocationTreeNode } from '../hooks/useLocations';
 
 // vitest.config.ts doesn't set `globals: true`, so @testing-library/react's automatic
 // afterEach(cleanup) registration (which relies on a global test-framework hook) never fires —
@@ -23,13 +23,14 @@ afterEach(() => {
     mockAddAttribution.mockClear();
     mockRemoveAttribution.mockClear();
     mockLocations.current = [];
+    mockLocationTree.current = [];
     useLocationsSpy.mockClear();
 });
 
 // #1303: mockFitBounds and mockGeometries are read by the react-leaflet/useTrailGeometries mocks
 // below. vi.hoisted is required because vi.mock(...) factories are hoisted above imports/consts —
 // referencing an un-hoisted outer variable from inside them throws a ReferenceError.
-const { mockFitBounds, mockGeometries, mockMap, polylineSpy, mockLocations, mockAddAttribution, mockRemoveAttribution, useLocationsSpy } = vi.hoisted(() => {
+const { mockFitBounds, mockGeometries, mockMap, polylineSpy, mockLocations, mockLocationTree, mockAddAttribution, mockRemoveAttribution, useLocationsSpy } = vi.hoisted(() => {
     const fitBounds = vi.fn();
     const addAttribution = vi.fn();
     const removeAttribution = vi.fn();
@@ -54,6 +55,9 @@ const { mockFitBounds, mockGeometries, mockMap, polylineSpy, mockLocations, mock
         polylineSpy: vi.fn(),
         // #1777: read by the useLocations mock below, mirroring EventMapView.test.tsx's pattern.
         mockLocations: { current: [] as Location[] },
+        // #2041: read by the useLocationTree mock below — a region/descendant tree so boundary
+        // tests can assert a region's boundary still renders when only a descendant is tagged.
+        mockLocationTree: { current: [] as LocationTreeNode[] },
         mockAddAttribution: addAttribution,
         mockRemoveAttribution: removeAttribution,
         // #1780: a vi.fn() (not a bare arrow function) so tests can assert the `enabled` arg
@@ -68,6 +72,10 @@ vi.mock('../hooks/useLocations', () => ({
         useLocationsSpy(enabled);
         return { locations: mockLocations.current, loading: false, error: null };
     },
+    // #2041: no spy of its own — TrailMapView gates this fetch on the same showLocationBoundaries
+    // flag already covered by the useLocationsSpy assertions above, so a second spy would be
+    // redundant rather than additive coverage.
+    useLocationTree: () => ({ tree: mockLocationTree.current, loading: false, error: null }),
 }));
 
 // TrailMapView calls useTrailGeometries(), which uses @tanstack/react-query's useQuery and throws
@@ -829,5 +837,86 @@ describe('TrailMapView showLocationBoundaries overlay (#1777)', () => {
         );
 
         expect(mockAddAttribution).not.toHaveBeenCalled();
+    });
+});
+
+// #2041: a trail tagged only to a municipality (descendant of a region) must still light up the
+// region's own boundary — previously boundaryLocations only exact-matched trail.locations[].slug,
+// so a region with zero trails tagged directly to it never rendered even when every one of its
+// descendants did.
+function makeTreeNode(overrides: Partial<LocationTreeNode> = {}): LocationTreeNode {
+    return {
+        id: overrides.id ?? overrides.slug ?? 'node',
+        name: 'Node',
+        nameEn: null,
+        slug: 'node',
+        type: 'Region',
+        trailsCount: 0,
+        totalTrailsCount: 0,
+        children: [],
+        ...overrides,
+    };
+}
+
+describe('TrailMapView showLocationBoundaries region-descendant inclusion (#2041)', () => {
+    const regionWithBoundary = makeLocation({
+        id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+        boundaryGeoJson: boundary([[-23.0, 68.0], [-23.1, 68.1], [-23.2, 68.0], [-23.0, 68.0]]),
+    });
+    const municipality = makeLocation({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' });
+
+    it('renders the region boundary when the trail is tagged only to a descendant municipality', () => {
+        mockLocations.current = [regionWithBoundary, municipality];
+        mockLocationTree.current = [
+            makeTreeNode({
+                id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+                children: [makeTreeNode({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' })],
+            }),
+        ];
+
+        render(
+            <MemoryRouter>
+                <TrailMapView trails={[makeTrailAtLocation('loc-muni')]} userLocation={null} showLocationBoundaries />
+            </MemoryRouter>
+        );
+
+        expect(screen.getAllByTestId('polygon')).toHaveLength(1);
+        expect(screen.getByText('Region')).toBeDefined();
+    });
+
+    it('still renders the region boundary when the trail is tagged directly to the region (no regression)', () => {
+        mockLocations.current = [regionWithBoundary, municipality];
+        mockLocationTree.current = [
+            makeTreeNode({
+                id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+                children: [makeTreeNode({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' })],
+            }),
+        ];
+
+        render(
+            <MemoryRouter>
+                <TrailMapView trails={[makeTrailAtLocation('loc-region')]} userLocation={null} showLocationBoundaries />
+            </MemoryRouter>
+        );
+
+        expect(screen.getAllByTestId('polygon')).toHaveLength(1);
+    });
+
+    it('draws no region boundary when neither the region nor any descendant has a trail in view', () => {
+        mockLocations.current = [regionWithBoundary, municipality];
+        mockLocationTree.current = [
+            makeTreeNode({
+                id: 'loc-region', slug: 'loc-region', name: 'Region', type: 'Region',
+                children: [makeTreeNode({ id: 'loc-muni', slug: 'loc-muni', name: 'Municipality', type: 'Area' })],
+            }),
+        ];
+
+        render(
+            <MemoryRouter>
+                <TrailMapView trails={[]} userLocation={null} showLocationBoundaries />
+            </MemoryRouter>
+        );
+
+        expect(screen.queryAllByTestId('polygon')).toHaveLength(0);
     });
 });

@@ -61,8 +61,19 @@ export function useLocations(enabled = true) {
     };
 }
 
-export function useLocationTree() {
-    const { data: tree = [], isPending, error: queryError } = useQuery<LocationTreeNode[]>({
+// #2018: a fresh `[]` literal as the inline default gives `tree` a new array identity on every
+// render while the query is pending/undefined, which breaks `Object.is` comparisons in effect
+// dependencies (RacesPage.tsx had to add manual content-equality guards around this exact
+// instability). A module-level constant keeps the fallback reference stable across renders.
+const EMPTY_TREE: LocationTreeNode[] = [];
+
+// #2041: `enabled` defaults to true so every existing caller (TrailList, RacesPage,
+// LocationDetailsPage) keeps fetching unconditionally; TrailMapView/EventMapView pass their own
+// showLocationBoundaries-derived flag through, so CompetitionDetailPage/LocationDetailsPage's map
+// view — which never renders the multi-location boundary overlay — doesn't pick up a second,
+// redundant GET /api/v1/locations/tree fetch just because TrailMapView now needs the tree too.
+export function useLocationTree(enabled = true) {
+    const { data: tree = EMPTY_TREE, isPending, error: queryError } = useQuery<LocationTreeNode[]>({
         queryKey: ['location-tree'],
         queryFn: () => fetch(`${API_URL}/api/v1/locations/tree`)
             .then(res => {
@@ -70,6 +81,7 @@ export function useLocationTree() {
                 return res.json() as Promise<LocationTreeNode[]>;
             }),
         staleTime: 10 * 60 * 1000,
+        enabled,
     });
     return {
         tree,

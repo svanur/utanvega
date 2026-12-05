@@ -391,6 +391,10 @@
         "showAllLocations": "Show all locations",
         "backToLocations": "Back to Locations",
         "backToAllRegions": "Back to all regions",
+        "selectLocation": "Select location",
+        "deselectLocation": "Deselect location",
+        "selectedCount": "{{count}} locations selected",
+        "viewSelected": "View trails",
         "locationNotFound": "Location not found",
         "trailsIn": "Trails in {{name}} ({{count}})",
         "noTrailsInLocation": "No trails found in this location yet.",
@@ -831,6 +835,10 @@
             }
         },
         "changelog": {
+            "v1_19_3": {
+                "title": "Multi-select locations, tree-aware event filtering, and sponsor-logo fixes on mobile",
+                "description": "You can now select multiple locations on the locations page and jump straight to a combined trails view filtered by all of them. The events location filter is now tree-aware like the trails filter, matching a region's descendant locations too. Map views correctly match a region's boundary overlay against all of its descendant locations, not just the region itself. The locations selection bar now stays fixed to the bottom of the screen and no longer gets covered by the install banner. Sponsor logos no longer overflow the hero banner on narrow phones, and their tap target is now at least 44px."
+            },
             "v1_19_2": {
                 "title": "Event tags, an 'open for registration' filter, and shareable event-list sorting",
                 "description": "Events can now be tagged in admin, and the events page shows matching tag chips you can filter by, scoped to what's actually on screen. A new 'Open for registration' checkbox narrows the events list to races still accepting sign-ups. Sorting the events list or table now lives in the URL, so a shared link keeps your chosen order. Tag chip colors in admin's event forms and tag management, and on the events page, now follow the theme instead of a hardcoded white, and the backend validates and deduplicates tags when events are created or edited."

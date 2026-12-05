@@ -391,6 +391,10 @@
         "showAllLocations": "Sýna allar staðsetningar",
         "backToLocations": "Til baka",
         "backToAllRegions": "Til allra svæða",
+        "selectLocation": "Velja staðsetningu",
+        "deselectLocation": "Afvelja staðsetningu",
+        "selectedCount": "{{count}} staðsetningar valdar",
+        "viewSelected": "Skoða leiðir",
         "locationNotFound": "Staðsetning fannst ekki",
         "trailsIn": "Leiðir í {{name}} ({{count}})",
         "noTrailsInLocation": "Engar leiðir fundust á þessum stað.",
@@ -831,6 +835,10 @@
             }
         },
         "changelog": {
+            "v1_19_3": {
+                "title": "Snjallari viðburðasíun, hægt að velja margar staðsetningar og lagfæringar á styrktaraðilum",
+                "description": "Nú er hægt að velja margar staðsetningar í senn á staðsetningasíðunni og fara beint í sameinaðan hlaupaleiðalista fyrir þær allar. Síun eftir staðsetningu á viðburðasíðunni er núna jafn snjöll og á hlaupaleiðum og tekur einnig til undirstaðsetninga. Kortasíður passa núna svæðamörk réttilega við allar undirstaðsetningar, ekki bara svæðið sjálft. Valstikan á staðsetningasíðunni er núna alltaf föst við botn skjásins og birtist ekki undir uppsetningarborðanum. Merki styrktaraðila flæða ekki lengur út fyrir á litlum skjám og eru nú með snertiflöt sem er að minnsta kosti 44px."
+            },
             "v1_19_2": {
                 "title": "Merki á viðburði, opið fyrir skráningu og deilanleg röðun",
                 "description": "Nú er hægt að merkja(tag) viðburði í stjórnborði, og viðburðasíðan birtir merkin sem nú er hægt að sía eftir. Nýtt í ítarlegu leitinni: „Opið fyrir skráningu“, birtir aðeins viðburði með opna skráningu. Röðun viðburðalistans er nú vistuð í vefslóðinni, svo deild slóð haldi valinni röðun. Litir á merkjaflögum í stjórnborði og á viðburðasíðunni fylgja nú þemanu í stað hvíts litar."

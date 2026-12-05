@@ -16,6 +16,7 @@ import { initReactI18next } from 'react-i18next';
 import en from '../i18n/en.json';
 import { createAppTheme } from '../theme';
 import type { EventSummary } from '../hooks/useEvents';
+import type { LocationTreeNode } from '../hooks/useLocations';
 
 // #1672: RacesPage.tsx pulls in 25+ separate @mui/icons-material/* modules plus MUI core,
 // react-query, react-i18next, and qrcode.react — isolated, this file's own module-graph import
@@ -33,6 +34,11 @@ vi.setConfig({ testTimeout: 20000 });
 // match leftover DOM nodes still mounted from an earlier test in this file. Mirrors
 // TrailMapView.test.tsx:20.
 afterEach(cleanup);
+
+// #2017 round 3: reset the mutable useLocationTree mock to its safe default (settled, empty
+// tree) before every test — only the tree-loading-transition test below overrides it, and must
+// not leak a `loading: true` state into any other test in this file.
+beforeEach(() => { mockLocationTree.current = { tree: [], loading: false }; });
 
 // RacesPage's t()/useLocalize() calls need a real, initialized i18next instance (react-i18next's
 // useTranslation() otherwise falls back to raw keys, e.g. `t('races.months', { returnObjects:
@@ -73,6 +79,19 @@ vi.mock('../hooks/useFavoriteEvents', () => ({
 }));
 vi.mock('../hooks/useIcelandicHolidays', () => ({
     useIcelandicHolidays: () => ({ getHolidays: () => [], isHoliday: () => false }),
+}));
+// #2015: RacesPage now calls useLocationTree() for the location filter's tree-derived options —
+// defaults to an empty, settled tree (same precedent as TrailList.test.tsx/TrailList.sortSync.
+// test.tsx) so this file's hydration/sync tests, which don't exercise the location filter, don't
+// also make a real network call against /api/v1/locations/tree.
+// #2017 round 3: mutable (mirrors mockEvents above) so the tree-loading-transition test below can
+// simulate a cold cache (loading: true, tree: []) at mount, then flip to loading: false with real
+// data — exercising the exact true→false transition the round-2 regression was in.
+const { mockLocationTree } = vi.hoisted(() => ({
+    mockLocationTree: { current: { tree: [] as LocationTreeNode[], loading: false } },
+}));
+vi.mock('../hooks/useLocations', () => ({
+    useLocationTree: () => mockLocationTree.current,
 }));
 
 // #1235 test 2 (no ping-pong): react-router-dom's real useSearchParams is kept (the hydration/sync
@@ -172,9 +191,15 @@ function NavigateCapture({ navigateRef }: { navigateRef: { current: ((to: string
 // #1925: captures the router's current pathname so a test can click a rendered <a> (the
 // CardActionArea's RouterLink) and confirm history actually moved, without needing a second
 // matched <Route> for the destination to render into.
-function LocationCapture({ pathnameRef }: { pathnameRef: { current: string | null } }) {
+// #2017 round 3: also captures `.search` (optional, unused by pre-existing tests) so the new
+// tree-loading-transition test below can assert on the `locations` query param directly, without
+// its own parallel render helper.
+function LocationCapture({ pathnameRef, searchRef }: { pathnameRef: { current: string | null }; searchRef?: { current: string } }) {
     const location = useLocation();
-    useEffect(() => { pathnameRef.current = location.pathname; }, [location.pathname, pathnameRef]);
+    useEffect(() => {
+        pathnameRef.current = location.pathname;
+        if (searchRef) searchRef.current = location.search;
+    }, [location.pathname, location.search, pathnameRef, searchRef]);
     return null;
 }
 
@@ -183,18 +208,28 @@ function renderRacesPage(initialPath: string) {
     const theme = createAppTheme('light');
     const navigateRef: { current: ((to: string) => void) | null } = { current: null };
     const pathnameRef: { current: string | null } = { current: null };
-    const utils = render(
+    const searchRef: { current: string } = { current: '' };
+    // #2017 round 3: buildTree() is called fresh for both the initial render() and a later
+    // rerenderSame() call — rerender() needs a newly-constructed element each time (RTL/React
+    // convention: calling rerender() with the exact same cached element object, once observed,
+    // does not re-invoke descendant function components' hooks at all, since nothing about the
+    // element graph looks different to reconcile — a brand-new element tree, even one that's
+    // deeply identical in props, always forces a full re-render pass). This re-invokes every hook
+    // (including the mocked useLocationTree()) without remounting or disturbing MemoryRouter's
+    // history (initialEntries only matters on first mount).
+    const buildTree = () => (
         <MemoryRouter initialEntries={[initialPath]}>
             <QueryClientProvider client={queryClient}>
                 <ThemeProvider theme={theme}>
                     <NavigateCapture navigateRef={navigateRef} />
-                    <LocationCapture pathnameRef={pathnameRef} />
+                    <LocationCapture pathnameRef={pathnameRef} searchRef={searchRef} />
                     <RacesPage mode="light" onToggleMode={() => {}} />
                 </ThemeProvider>
             </QueryClientProvider>
         </MemoryRouter>
     );
-    return { ...utils, navigateRef, pathnameRef };
+    const utils = render(buildTree());
+    return { ...utils, navigateRef, pathnameRef, searchRef, rerenderSame: () => utils.rerender(buildTree()) };
 }
 
 describe('RacesPage URL->state hydration effect (#1026, #1235)', () => {
@@ -254,6 +289,89 @@ describe('RacesPage URL<->state sync effects settle without ping-ponging (#1026,
         await act(async () => { await Promise.resolve(); });
 
         expect(setSearchParamsSpy).not.toHaveBeenCalled();
+    });
+});
+
+// #2017 round 3: a shared link with a `locations` param, loaded with a cold useLocationTree
+// cache, used to lose that param permanently. The hydration effect and the write effect both fire
+// on the same commit when `loading` flips true→false; the write effect's closure, in that exact
+// commit, still read the *previous* render's selectedLocationItems ([] while loading) because
+// setSelectedLocationItems only takes effect on the *next* render — so it wrote `locations: null`,
+// wiping the very param hydration was restoring in the same breath. The fix guards the write
+// effect on `locationHydrated` state (set in the same batched update as setSelectedLocationItems),
+// not `!locationTreeLoading` directly — this test exercises the exact true→false transition that
+// regression needs to reproduce, which the file's otherwise-constant `loading: false` mock never did.
+describe('RacesPage location filter survives the tree-loading transition (#2017 round 3)', () => {
+    it('does not wipe a pre-existing `locations` URL param while the tree is still loading, then keeps it once the tree resolves', async () => {
+        mockEvents.current = [];
+        // Cold cache: the tree fetch is still pending at mount — locationMenuItems is empty, so the
+        // hydration effect cannot yet match 'akureyri' against anything real.
+        mockLocationTree.current = { tree: [], loading: true };
+
+        const { searchRef, rerenderSame } = renderRacesPage('/events?locations=akureyri');
+
+        // While the tree is still loading, the write effect must leave `locations` alone —
+        // selectedLocationItems is [] at this point, and round 2's bug was writing that straight
+        // through as `locations: null`.
+        await act(async () => { await Promise.resolve(); });
+        expect(searchRef.current).toContain('locations=akureyri');
+
+        // The tree fetch resolves with real data that matches the URL's slug.
+        const akureyriNode: LocationTreeNode = {
+            id: 'loc-akureyri', name: 'Akureyri', nameEn: null, slug: 'akureyri', type: 'Town',
+            trailsCount: 0, totalTrailsCount: 0, children: [],
+        };
+        act(() => { mockLocationTree.current = { tree: [akureyriNode], loading: false }; });
+        // Re-invokes every hook in the tree (including the now-updated useLocationTree() mock)
+        // against the unchanged URL — mirrors the real loading:true→false transition react-query
+        // would deliver via a state update inside the query, just driven manually here.
+        act(() => { rerenderSame(); });
+
+        // The param must still be there, restored (not wiped) — this is the acceptance criterion
+        // round 2's fix broke: a shared link with a location filter must survive a fresh load.
+        await waitFor(() => expect(searchRef.current).toContain('locations=akureyri'));
+    });
+});
+
+// #2019: the Location filter used to be gated on `locationMenuItems.length > 0`, so it was absent
+// from the DOM entirely (not just disabled) until the tree resolved — opening the advanced-filters
+// panel on a cold cache showed no Location control at all. The fix renders the control's slot
+// unconditionally: a disabled TextField shell while `locationTreeLoading` is true, swapped for the
+// real interactive Autocomplete once it resolves.
+describe('RacesPage location filter renders a disabled placeholder while the tree loads (#2019)', () => {
+    it('shows a disabled Location field (not an absent one) before the tree resolves, then an enabled Autocomplete after', async () => {
+        mockEvents.current = [];
+        mockLocationTree.current = { tree: [], loading: true };
+
+        const { rerenderSame } = renderRacesPage('/events');
+
+        // Open the advanced-filters panel — the Location control only renders inside it.
+        fireEvent.click(screen.getByText('filters').closest('button')!);
+
+        // Present and disabled, not absent — this is the regression: querying for the field must
+        // find something, and that something must be non-interactive while the tree is cold.
+        const loadingField = await screen.findByLabelText('Location') as HTMLInputElement;
+        expect(loadingField.disabled).toBe(true);
+        // The disabled placeholder is a plain TextField, not the Autocomplete — no
+        // MuiAutocomplete-rooted control yet, so a user can't open a dropdown that has nothing
+        // loaded into it. (The page's sort Select also renders a role="combobox" node elsewhere,
+        // so asserting on that role directly would be a false negative here.)
+        expect(document.querySelector('.MuiAutocomplete-root')).toBeNull();
+
+        // Tree resolves with real data.
+        const akureyriNode: LocationTreeNode = {
+            id: 'loc-akureyri', name: 'Akureyri', nameEn: null, slug: 'akureyri', type: 'Town',
+            trailsCount: 0, totalTrailsCount: 0, children: [],
+        };
+        act(() => { mockLocationTree.current = { tree: [akureyriNode], loading: false }; });
+        act(() => { rerenderSame(); });
+
+        await waitFor(() => {
+            const resolvedField = screen.getByLabelText('Location') as HTMLInputElement;
+            expect(resolvedField.disabled).toBe(false);
+        });
+        // Now the real Autocomplete is in place.
+        expect(document.querySelector('.MuiAutocomplete-root')).not.toBeNull();
     });
 });
 
@@ -1138,5 +1256,133 @@ describe('RacesPage event cards render as real anchors, not div-only onClick (#1
 
         const link = container.querySelector('a[href="/events/series-run"]');
         expect(link).not.toBeNull();
+    });
+});
+
+// #2020: PR #2017 (#2015) added handleLocationSelect, resetAllFilters, and the `locations`
+// URL round-trip, but only the predicate layer they feed into (applyFilters' location branch) got
+// unit coverage, in eventFilters.test.ts — see that file's "applyFilters — location filter" block,
+// which this mirrors via a 3-level tree (region -> town -> village) to prove the expansion isn't
+// just one level deep. None of these behaviors have a dedicated element to assert on directly
+// (handleLocationSelect/resetAllFilters aren't exported, and filters.locations isn't rendered
+// anywhere) — every test below observes them through their effect on the rendered event list and/or
+// the `locations` URL param instead, same indirection RacesPage.test.tsx already uses throughout.
+describe('RacesPage location filter: select/reset/URL round-trip (#2020)', () => {
+    // village (leaf) -> town -> region: handleLocationSelect's descendantSlugs map is built
+    // recursively (RacesPage.tsx's flatten()), so a 2-level-deep grandchild is the minimum tree
+    // shape that can tell "every descendant" apart from "just the clicked item's direct children".
+    const villageNode: LocationTreeNode = {
+        id: 'loc-village', name: 'Siglufjordur', nameEn: null, slug: 'siglufjordur', type: 'Village',
+        trailsCount: 0, totalTrailsCount: 0, children: [],
+    };
+    const townNode: LocationTreeNode = {
+        id: 'loc-town', name: 'Akureyri', nameEn: null, slug: 'akureyri', type: 'Town',
+        trailsCount: 0, totalTrailsCount: 0, children: [villageNode],
+    };
+    const regionNode: LocationTreeNode = {
+        id: 'loc-region', name: 'North Region', nameEn: null, slug: 'north-region', type: 'Region',
+        trailsCount: 0, totalTrailsCount: 0, children: [townNode],
+    };
+
+    const regionEvent = makeEvent({
+        id: 'event-region', slug: 'region-run', name: 'Region Run',
+        locationSlug: 'north-region', daysUntil: 10, displayDate: '2026-11-15', nextEditionDate: '2026-11-15',
+    });
+    const townEvent = makeEvent({
+        id: 'event-town', slug: 'town-run', name: 'Town Run',
+        locationSlug: 'akureyri', daysUntil: 11, displayDate: '2026-11-16', nextEditionDate: '2026-11-16',
+    });
+    const villageEvent = makeEvent({
+        id: 'event-village', slug: 'village-run', name: 'Village Run',
+        locationSlug: 'siglufjordur', daysUntil: 12, displayDate: '2026-11-17', nextEditionDate: '2026-11-17',
+    });
+    const elsewhereEvent = makeEvent({
+        id: 'event-elsewhere', slug: 'elsewhere-run', name: 'Elsewhere Run',
+        locationSlug: 'reykjavik', daysUntil: 13, displayDate: '2026-11-18', nextEditionDate: '2026-11-18',
+    });
+
+    // Shared by every test below: opens the Advanced Filters panel (the Location Autocomplete only
+    // renders inside it), finds its input, and selects the given option by its rendered label text.
+    async function selectLocation(label: string) {
+        fireEvent.click(screen.getByText('filters').closest('button')!);
+        const input = await screen.findByLabelText('Location') as HTMLInputElement;
+        fireEvent.mouseDown(input);
+        fireEvent.click(await screen.findByText(label));
+    }
+
+    it('handleLocationSelect: selecting a parent location matches that parent plus every descendant slug from the tree, not just its direct child', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+        renderRacesPage('/events');
+
+        await selectLocation('North Region');
+
+        // Region (clicked), its direct child (Akureyri/town), and its grandchild (Siglufjordur/
+        // village) must all match — proving the expansion walked two levels deep, not one.
+        await waitFor(() => {
+            expect(screen.getByText('Region Run')).not.toBeNull();
+            expect(screen.getByText('Town Run')).not.toBeNull();
+            expect(screen.getByText('Village Run')).not.toBeNull();
+        });
+        // An event in an unrelated location must still be excluded.
+        expect(screen.queryByText('Elsewhere Run')).toBeNull();
+    });
+
+    it('resetAllFilters: clears the location filter back to no-selection, and the Location Autocomplete shows no selection afterward', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+        renderRacesPage('/events');
+
+        await selectLocation('North Region');
+        await waitFor(() => expect(screen.queryByText('Elsewhere Run')).toBeNull());
+        // The selected location renders as a removable Chip while active.
+        expect(screen.getByText('North Region')).not.toBeNull();
+
+        fireEvent.click(screen.getByTitle('Reset filters'));
+
+        // Every event is back, including the previously-excluded one — the location filter (and
+        // every other filter resetAllFilters touches) is fully cleared.
+        await waitFor(() => {
+            expect(screen.getByText('Elsewhere Run')).not.toBeNull();
+        });
+        // The Autocomplete's own value (its Chip tag) is gone, not just the in-memory filter —
+        // this is the bug #2015's comment at RacesPage.tsx:403-409 describes resetAllFilters as
+        // fixing (a prior setFilters(DEFAULT_FILTERS)-only reset left the dropdown showing a stale
+        // selection). The dropdown is closed at this point, so 'North Region' can only still be in
+        // the DOM as the Chip, not as a popper option.
+        expect(screen.queryByText('North Region')).toBeNull();
+    });
+
+    it('writes only the top-level slug to the `locations` URL param after a parent selection, not the expanded descendant set', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+        const { searchRef } = renderRacesPage('/events');
+
+        await selectLocation('North Region');
+        await waitFor(() => expect(screen.queryByText('Elsewhere Run')).toBeNull());
+
+        await waitFor(() => expect(searchRef.current).toContain('locations=north-region'));
+        // filters.locations (used only for in-memory matching) holds the expanded self+descendants
+        // set — the URL must carry just the user's own top-level pick, per selectedLocationItems.
+        expect(searchRef.current).not.toContain('akureyri');
+        expect(searchRef.current).not.toContain('siglufjordur');
+    });
+
+    it('a fresh load with a `locations` URL param produces the same filtered event list as the equivalent manual selection', async () => {
+        mockLocationTree.current = { tree: [regionNode], loading: false };
+        mockEvents.current = [regionEvent, townEvent, villageEvent, elsewhereEvent];
+
+        // Mirrors the restore effect's expansion (RacesPage.tsx:432-530) against the same tree and
+        // events the select-handler test above used — a shared link for the parent's top-level
+        // slug alone must restore to exactly the same self+descendants match set the handler
+        // produces live, not a narrower or wider one.
+        renderRacesPage('/events?locations=north-region');
+
+        await waitFor(() => {
+            expect(screen.getByText('Region Run')).not.toBeNull();
+            expect(screen.getByText('Town Run')).not.toBeNull();
+            expect(screen.getByText('Village Run')).not.toBeNull();
+        });
+        expect(screen.queryByText('Elsewhere Run')).toBeNull();
     });
 });

@@ -38,7 +38,13 @@ export default function InstallBanner() {
                 elevation={8}
                 sx={{
                     position: 'fixed',
-                    bottom: 16,
+                    // #2037: LocationsPage's selection action bar is also a fixed-bottom overlay,
+                    // and at zIndex 1300 this banner used to paint straight over its controls
+                    // whenever both were visible, since zIndex order alone can't stop a full-width
+                    // overlay from covering another full-width overlay beneath it. LocationsPage
+                    // publishes that bar's height via --locations-selection-bar-height (unset on
+                    // every other page) so this banner lifts clear above it instead of overlapping.
+                    bottom: 'calc(16px + var(--locations-selection-bar-height, 0px))',
                     left: 16,
                     right: 16,
                     zIndex: 1300,

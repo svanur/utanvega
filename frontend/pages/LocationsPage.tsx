@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../hooks/usePageTitle';
 import {
@@ -20,6 +20,7 @@ import {
     ToggleButton,
     Tooltip,
     Button,
+    Checkbox,
     alpha,
     useTheme
 } from '@mui/material';
@@ -167,6 +168,62 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
     // `id` (to filter children by parentId) and `boundaryGeoJson` (to zoom to its extent) without a
     // second lookup. Cleared by the breadcrumb/back control to return to the full top-level view.
     const [drilldownLocation, setDrilldownLocation] = useState<Location | null>(null);
+    // #2028: a launch pad for /trails, not a display filter — deliberately kept independent of
+    // `filtered` (search/sort/favoritesOnly) and of `baseLocations` (drill-down) so narrowing the
+    // visible grid never drops an already-selected slug. Component state only, not the URL: this
+    // page's selection is not meant to survive a reload, unlike the destination filter it feeds.
+    const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
+
+    // #2037: InstallBanner (frontend/components/InstallBanner.tsx) is mounted globally in
+    // App.tsx and has no way to know this page's local selection state, so it can't size
+    // itself around the selection bar below. Publish the bar's height as a CSS custom
+    // property on the document root instead of wiring a new cross-component state channel
+    // — InstallBanner reads it to lift itself clear above the bar rather than overlapping
+    // it. Cleared on unmount/deselect so other pages/InstallBanner don't inherit a stale offset.
+    //
+    // Measured via ResizeObserver, not a hardcoded constant: review on this PR (#2037) flagged
+    // that a static px guess desyncs the moment the bar's content wraps (e.g. Icelandic's longer
+    // strings — the default locale — on a narrow viewport pushing the Stack to two lines), which
+    // re-opens exactly the overlap this fix targets. The same measured value also sizes the grid
+    // spacer below so the two never disagree the way #2038 describes.
+    const [selectionBarHeight, setSelectionBarHeight] = useState(0);
+    const selectionBarRef = useRef<HTMLDivElement | null>(null);
+    const isSelectionBarVisible = selectedSlugs.length > 0;
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const el = selectionBarRef.current;
+        if (!el) {
+            setSelectionBarHeight(0);
+            root.style.removeProperty('--locations-selection-bar-height');
+            return;
+        }
+        const measure = () => {
+            const height = el.offsetHeight;
+            setSelectionBarHeight(height);
+            root.style.setProperty('--locations-selection-bar-height', `${height}px`);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        return () => {
+            observer.disconnect();
+            root.style.removeProperty('--locations-selection-bar-height');
+        };
+    }, [isSelectionBarVisible]);
+
+    const toggleSelected = (slug: string) => {
+        setSelectedSlugs(prev => prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug]);
+    };
+
+    // #2028: hands off to TrailList's own `locations=slug1,slug2` parsing (TrailList.tsx:440) and
+    // its descendant-inclusive OR-across-slugs filter (useTrails.ts:285) — this page does no
+    // filtering of its own, it only builds the URL.
+    const handleViewSelected = () => {
+        const params = new URLSearchParams();
+        params.set('locations', selectedSlugs.join(','));
+        navigate(`/trails?${params.toString()}`);
+    };
 
     const statsMap = useMemo(() => {
         const m: Record<string, LocationStats> = {};
@@ -524,11 +581,78 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                     </Tooltip>
                 </Stack>
 
+                {/* #2028: selection action bar — a launch pad to /trails, not a display filter for
+                    this page's own grid. Renders only once >=1 card is selected (first AC).
+                    #2034: fixed to the viewport bottom (not CSS `position: sticky`, which would
+                    only re-engage once this element's normal flow position neared the viewport's
+                    bottom edge from below — it sits above the grid, so it would just scroll off
+                    the top like any other element) so it stays visible on long lists regardless
+                    of scroll position. zIndex is pinned to theme.zIndex.appBar — one step below
+                    ScrollToTopButton's 1200 (Layout.tsx), so the FAB still paints and receives
+                    clicks on top of this bar's corner rather than this bar stealing its tap
+                    target. InstallBanner's 1300 used to sit above this bar's zIndex too, but
+                    being a full-width bottom overlay it fully covered this bar's controls rather
+                    than just a corner — #2037 fixed that by having InstallBanner read the
+                    --locations-selection-bar-height CSS var (set from the ResizeObserver above,
+                    not a hardcoded px guess, so Icelandic's longer strings wrapping this Stack
+                    to two lines on a narrow viewport can't desync it) and lift itself clear
+                    above this bar instead of relying on zIndex order alone. */}
+                {selectedSlugs.length > 0 && (
+                    <Box
+                        ref={selectionBarRef}
+                        sx={{
+                            position: 'fixed',
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            zIndex: theme.zIndex.appBar,
+                            bgcolor: 'background.paper',
+                            borderTop: `1px solid ${theme.palette.primary.main}`,
+                            boxShadow: theme.shadows[8],
+                            py: 1,
+                        }}
+                    >
+                        <Container maxWidth="md">
+                            <Stack
+                                direction="row"
+                                spacing={1}
+                                alignItems="center"
+                                justifyContent="space-between"
+                                flexWrap="wrap"
+                                useFlexGap
+                                sx={{
+                                    p: 1.5,
+                                    borderRadius: '12px',
+                                    bgcolor: alpha(theme.palette.primary.main, 0.08),
+                                }}
+                            >
+                                <Typography variant="body2" fontWeight={600}>
+                                    {t('locations.selectedCount', { count: selectedSlugs.length })}
+                                </Typography>
+                                <Stack direction="row" spacing={1}>
+                                    <Button size="small" onClick={() => setSelectedSlugs([])}>
+                                        {t('common.clear')}
+                                    </Button>
+                                    <Button size="small" variant="contained" onClick={handleViewSelected}>
+                                        {t('locations.viewSelected')}
+                                    </Button>
+                                </Stack>
+                            </Stack>
+                        </Container>
+                    </Box>
+                )}
+                {/* Reserve the space the fixed bar above occupies so it doesn't cover the last
+                    row of cards — sized from the same ResizeObserver measurement as the
+                    --locations-selection-bar-height CSS var above (not an independent px guess)
+                    so this spacer and the bar's real footprint can't drift apart (#2038). */}
+                {selectedSlugs.length > 0 && <Box sx={{ height: selectionBarHeight }} aria-hidden="true" />}
+
                 {/* Location Cards */}
                 <Grid container spacing={2}>
                     {filtered.map(loc => {
                         const stats = statsMap[loc.slug];
                         const isFavorited = isFavoriteLocation(loc.slug);
+                        const isSelected = selectedSlugs.includes(loc.slug);
                         return (
                             <Grid item xs={12} sm={6} key={loc.id}>
                                 <Card
@@ -557,7 +681,12 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                                     >
                                         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                                             {/* Header */}
-                                            <Stack direction="row" alignItems="center" spacing={1} mb={0.5}>
+                                            {/* #2028: pl:4.5 mirrors the title's own pr:4.5 below —
+                                                reserves room so the icon+title row clears the
+                                                selection checkbox absolutely-positioned over the
+                                                card's top-left corner, same reasoning as pr:4.5
+                                                clearing the favorite star at top-right. */}
+                                            <Stack direction="row" alignItems="center" spacing={1} mb={0.5} sx={{ pl: 4.5 }}>
                                                 <LocationOnIcon color="primary" />
                                                 <Typography variant="h6" fontWeight="bold" sx={{ lineHeight: 1.3, flex: 1, pr: 4.5 }}>
                                                     {localize(loc.name, loc.nameEn) ?? loc.name}
@@ -657,6 +786,37 @@ export default function LocationsPage({ mode, onToggleMode }: LocationsPageProps
                                             </Box>
                                         </CardContent>
                                     </CardActionArea>
+                                    {/* #2028: mirrors the favorite star's absolute-positioning technique
+                                        (sibling of CardActionArea, not a descendant) so toggling
+                                        selection never fires the card's own navigate — placed at the
+                                        opposite corner (top-left) so the two 44x44 targets never
+                                        overlap.
+                                        #2035: Checkbox vs. IconButton have different default padding
+                                        (9px vs 8px) and the Checkbox needs an explicit borderRadius:
+                                        '50%' since it isn't circular by default. Verified by rendering
+                                        at 375px and 1440px that this doesn't cause a visible mismatch —
+                                        both controls end up with an identical 44x44 circle and a
+                                        centered 24x24 icon (10px offset each side), because the fixed
+                                        width/height overrides the default padding and both components
+                                        use the same flex-centering for their icon. No change needed. */}
+                                    <Tooltip title={isSelected ? t('locations.deselectLocation') : t('locations.selectLocation')}>
+                                        <Checkbox
+                                            checked={isSelected}
+                                            onChange={() => toggleSelected(loc.slug)}
+                                            inputProps={{ 'aria-label': isSelected ? t('locations.deselectLocation') : t('locations.selectLocation') }}
+                                            sx={{
+                                                position: 'absolute',
+                                                top: 8,
+                                                left: 8,
+                                                zIndex: 1,
+                                                bgcolor: 'background.paper',
+                                                borderRadius: '50%',
+                                                '&:hover': { bgcolor: 'action.hover' },
+                                                width: 44,
+                                                height: 44,
+                                            }}
+                                        />
+                                    </Tooltip>
                                     <Tooltip title={isFavorited ? t('locations.removeFavorite') : t('locations.addFavorite')}>
                                         <IconButton
                                             onClick={() => toggleFavoriteLocation(loc.slug)}

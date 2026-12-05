@@ -7,6 +7,9 @@ export type RaceDistanceBucket = '<10' | '10-21' | '21-42' | '42-100' | '100+';
 export interface EventFilters {
     activityTypes: string[];
     months: number[];
+    // #2015: location slugs, expanded to self+descendants by RacesPage's handleLocationSelect —
+    // not display names, and not just the top-level slug(s) the user actually picked (those live
+    // in RacesPage's own selectedLocationItems state, used for the URL param + Autocomplete tags).
     locations: string[];
     itraAny: boolean;
     itraPoints: number[];
@@ -137,7 +140,10 @@ export function applyFilters(
     // of a page meant to be forward-looking. Only applies with no search text; #985 already
     // owns search-time dateless/past behavior via includeAll above, so leave that untouched.
     if (!q) result = result.filter(c => c.daysUntil !== null);
-    if (f.locations.length > 0) result = result.filter(c => c.locationName && f.locations.includes(c.locationName));
+    // #2015: f.locations holds slugs expanded to self+descendants (RacesPage's
+    // handleLocationSelect), not display names — so a parent-location selection also matches a
+    // child location's events via its locationSlug, mirroring useTrails.ts's trail-location filter.
+    if (f.locations.length > 0) result = result.filter(c => !!c.locationSlug && f.locations.includes(c.locationSlug));
     // #1427: a Series event's displayDate/nextEditionDate only ever names its season's *first*
     // race (see eventUtils.ts's staleness comment), so the event-level check used to drop the
     // whole event once a later month was selected even though a later race in the same

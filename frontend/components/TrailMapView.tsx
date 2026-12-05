@@ -8,7 +8,7 @@ import MyLocationIcon from '@mui/icons-material/MyLocation';
 import RouteIcon from '@mui/icons-material/Route';
 import { Trail } from '../hooks/useTrails';
 import { useTrailGeometries } from '../hooks/useTrailGeometries';
-import { useLocations } from '../hooks/useLocations';
+import { useLocations, useLocationTree, LocationTreeNode } from '../hooks/useLocations';
 import { useLocalize } from '../utils/localize';
 import { computeMapBounds } from './trailMapBounds';
 import { flattenBoundaryParts, geoJsonBoundaryToLatLngParts, getBoundaryPathOptions, SIMPLEMAPS_CC_BY_ATTRIBUTION } from './locationBoundary';
@@ -30,6 +30,17 @@ L.Icon.Default.mergeOptions({
     iconUrl: markerIcon,
     shadowUrl: markerShadow,
 });
+
+// #2046: Set-vs-Set containment without spreading either to an array — walks the smaller set and
+// early-returns on first shared member, so a large descendant/tagged set costs O(min(|a|,|b|)) in
+// the worst case instead of a full array materialize + linear scan.
+function setsIntersect<T>(a: Set<T>, b: Set<T>): boolean {
+    const [smaller, larger] = a.size <= b.size ? [a, b] : [b, a];
+    for (const item of smaller) {
+        if (larger.has(item)) return true;
+    }
+    return false;
+}
 
 interface TrailMapViewProps {
     trails: Trail[];
@@ -175,6 +186,11 @@ export const TrailMapView: React.FC<TrailMapViewProps> = ({
     // #1780: only fetch GET /api/v1/locations when boundaries are actually rendered — skips the
     // fetch for LocationDetailsPage/CompetitionDetailPage, which never pass showLocationBoundaries.
     const { locations } = useLocations(showLocationBoundaries);
+    // #2041: the location tree, gated behind the same showLocationBoundaries flag as `locations`
+    // above — only needed to walk a tagged sub-location (e.g. a municipality) up to its ancestor
+    // region so that region's boundary lights up too, mirroring TrailList.tsx's descendant-slug
+    // pattern for its own location filter dropdown.
+    const { tree: locationTree } = useLocationTree(showLocationBoundaries);
     const [followMe, setFollowMe] = useState(false);
     const [showTracks, setShowTracks] = useState(true);
     // #1777: one location's boundary shape hovered (or tapped — Leaflet's default tap-to-open
@@ -274,23 +290,46 @@ export const TrailMapView: React.FC<TrailMapViewProps> = ({
     // highlight red by the dashed stroke + low fill opacity below, not by color alone.
     const boundaryColor = locationBoundary?.color ?? theme.palette.secondary.main;
 
-    // #1777: distinct locations behind the current trail set that have a saved boundary
+    // #2041: slug -> every descendant slug (self excluded), flattened from the location tree —
+    // same pattern TrailList.tsx uses for its location filter dropdown, rebuilt independently here
+    // per #2041's explicit call against extracting a shared hook/util for it.
+    const descendantSlugs = useMemo(() => {
+        const descendants = new Map<string, Set<string>>();
+        function flatten(nodes: LocationTreeNode[]): string[] {
+            const allSlugs: string[] = [];
+            for (const node of nodes) {
+                const childSlugs = flatten(node.children);
+                descendants.set(node.slug, new Set(childSlugs));
+                allSlugs.push(node.slug, ...childSlugs);
+            }
+            return allSlugs;
+        }
+        flatten(locationTree);
+        return descendants;
+    }, [locationTree]);
+
+    // #1777/#2041: distinct locations behind the current trail set that have a saved boundary
     // (Location.boundaryGeoJson, #1705) — rendered as Polygon outlines alongside (not instead of)
     // the single `locationBoundary` prop above, adapting EventMapView.tsx's equivalent (#1776).
     // Joined on slug, not id — `Trail.locations[].slug` (LocationInfo, useTrails.ts) is all a Trail
     // carries about its locations; `useLocations()`'s own `Location.slug` is the matching key.
+    // A region whose boundary has a trail tagged to a *descendant* location (e.g. a municipality)
+    // rather than the region itself still counts — #2041 — via descendantSlugs above, so a region
+    // only ever drops out when neither it nor any descendant has a trail currently in view.
     // Gated behind showLocationBoundaries so CompetitionDetailPage/LocationDetailsPage, which also
     // omit `locationBoundary` but never pass this prop, stay visually unchanged.
     const boundaryLocations = useMemo(() => {
         if (!showLocationBoundaries) return [];
-        const locationBySlug = new Map(locations.map(l => [l.slug, l]));
-        const slugs = new Set(
+        const taggedSlugs = new Set(
             trails.flatMap(trail => trail.locations.map(l => l.slug)),
         );
-        return Array.from(slugs)
-            .map(slug => locationBySlug.get(slug))
-            .filter((l): l is NonNullable<typeof l> & { boundaryGeoJson: string } => !!l?.boundaryGeoJson);
-    }, [showLocationBoundaries, locations, trails]);
+        return locations.filter((l): l is typeof l & { boundaryGeoJson: string } => {
+            if (!l.boundaryGeoJson) return false;
+            if (taggedSlugs.has(l.slug)) return true;
+            const descendants = descendantSlugs.get(l.slug);
+            return !!descendants && setsIntersect(descendants, taggedSlugs);
+        });
+    }, [showLocationBoundaries, locations, trails, descendantSlugs]);
 
     // #1777: a landsvæði Region boundary is simplemaps.com (CC BY 4.0) — surface that credit
     // whenever one is among the shapes currently rendered, same gate LocationsPage.tsx/
