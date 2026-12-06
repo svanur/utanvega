@@ -10,9 +10,11 @@ using Utanvega.Backend.Tests.WebHost;
 namespace Utanvega.Backend.Tests.Endpoints;
 
 /// <summary>
-/// Endpoint-level tests for <c>GET /api/v1/admin/photo-galleries/{id}/image</c> (#2060) — the
-/// server-side proxy backing the Social Media background picker's canvas load, so it works against
-/// PhotoGallery rows whose Url has no Access-Control-Allow-Origin (e.g. sportmyndir.is).
+/// Endpoint-level tests for <c>GET /api/v1/media/photo-galleries/{id}/image</c> (#2060, moved off
+/// the <c>/api/v1/admin/</c> prefix in #2062 since it's deliberately unauthenticated unlike every
+/// sibling admin PhotoGallery route) — the server-side proxy backing the Social Media background
+/// picker's canvas load, so it works against PhotoGallery rows whose Url has no
+/// Access-Control-Allow-Origin (e.g. sportmyndir.is).
 ///
 /// Goes through the real pipeline via <see cref="TestWebApplicationFactory"/>, replacing only the
 /// "PhotoGalleryImage" named <see cref="HttpClient"/> with one backed by a mocked
@@ -93,7 +95,7 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         var handlerMock = MockHandlerReturning(HttpStatusCode.OK, [1, 2, 3], "image/jpeg");
         var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
 
-        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{Guid.NewGuid()}/image");
+        var response = await client.GetAsync($"/api/v1/media/photo-galleries/{Guid.NewGuid()}/image");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         handlerMock.Protected().Verify("SendAsync", Times.Never(), ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>());
@@ -106,7 +108,7 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         var handlerMock = MockHandlerReturning(HttpStatusCode.InternalServerError, [], "text/plain");
         var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
 
-        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+        var response = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
     }
@@ -120,7 +122,7 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         var handlerMock = MockHandlerReturning(HttpStatusCode.OK, body, "image/jpeg");
         var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
 
-        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+        var response = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
@@ -138,8 +140,8 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         var handlerMock = MockHandlerReturning(HttpStatusCode.OK, body, "image/jpeg");
         var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
 
-        var first = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
-        var second = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+        var first = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
+        var second = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
 
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
@@ -154,7 +156,7 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         var handlerMock = MockHandlerReturning(HttpStatusCode.OK, [1, 2, 3], "image/jpeg");
         var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
 
-        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+        var response = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
 
         Assert.NotNull(response.Headers.CacheControl);
         Assert.True(response.Headers.CacheControl!.Public);
@@ -170,7 +172,7 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         var handlerMock = MockHandlerReturning(HttpStatusCode.OK, [1, 2, 3], "image/jpeg");
         var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
 
-        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+        var response = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
 
         Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
     }

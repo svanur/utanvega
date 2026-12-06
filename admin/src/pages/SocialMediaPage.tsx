@@ -313,7 +313,7 @@ export default function SocialMediaPage() {
         img.crossOrigin = 'anonymous';
         img.onload = () => { if (!cancelled) { setBackgroundImage(img); setBackgroundLoadError(false); } };
         img.onerror = () => { if (!cancelled) { setBackgroundImage(null); setBackgroundLoadError(true); } };
-        img.src = `${API_URL}/api/v1/admin/photo-galleries/${selectedGallery.id}/image`;
+        img.src = `${API_URL}/api/v1/media/photo-galleries/${selectedGallery.id}/image`;
         return () => { cancelled = true; };
     }, [selectedGallery]);
 
