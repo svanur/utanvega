@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import EventFormCard from './EventFormCard';
-import type { EventDetailDto } from '../../hooks/useEvents';
+import type { EventDetailDto, EventEditionDto } from '../../hooks/useEvents';
 import type { TagDto } from '../../hooks/useTags';
 
 // #1950: EventFormCard -> useTranslate -> api.ts -> supabase.ts, and supabase.ts calls
@@ -86,6 +86,39 @@ function buildEvent(overrides: Partial<EventDetailDto> = {}): EventDetailDto {
     upcomingDates: [],
     editions: [],
     tags: [],
+    ...overrides,
+  };
+}
+
+// Minimal EventEditionDto fixture, same shape as EventSocialCardDialog.test.tsx's own
+// buildEdition — only used here to feed EventSocialCardDialog (via EventFormCard's `event` prop)
+// an edition with a gallery photo, so #2057's wiring test has event-specific data to assert on.
+function buildEdition(overrides: Partial<EventEditionDto> = {}): EventEditionDto {
+  return {
+    id: 'edition-1',
+    eventId: 'event-1',
+    year: 2026,
+    date: '2026-06-01',
+    endDate: null,
+    title: null,
+    titleEn: null,
+    registrationUrl: null,
+    resultsUrl: null,
+    notes: null,
+    notesEn: null,
+    registrationStatus: 'Open',
+    registrationOpens: null,
+    registrationCloses: null,
+    trailId: null,
+    trailName: null,
+    trailSlug: null,
+    races: [],
+    galleries: [],
+    createdAt: '2025-01-01T00:00:00Z',
+    updatedAt: null,
+    status: 'Confirmed',
+    effectiveCancelled: false,
+    needsReview: false,
     ...overrides,
   };
 }
@@ -254,5 +287,61 @@ describe('EventFormCard — Tags Autocomplete (#1950)', () => {
     await waitFor(() => expect(onUpdateEvent).toHaveBeenCalled());
     const [, input] = onUpdateEvent.mock.calls[0] as [string, { tagIds?: string[] }];
     expect(input.tagIds).toEqual([]);
+  });
+});
+
+// #2057: EventFormCard's "Generate social card" button only ever gets exercised indirectly —
+// EventSocialCardDialog.test.tsx covers the dialog's own internals in isolation, with a
+// hand-built event prop of its own, but nothing asserted that clicking the button in
+// EventFormCard actually opens that dialog wired to *this* card's event. These two tests cover
+// the wiring itself, not the dialog's internal logic (already covered above).
+describe('EventFormCard — Generate social card wiring (#2057)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    putBodies.length = 0;
+  });
+
+  function getGenerateSocialCardButton() {
+    return screen.getByRole('button', { name: 'Generate social card' });
+  }
+
+  it('opens EventSocialCardDialog when "Generate social card" is clicked', async () => {
+    renderEventFormCard(buildEvent());
+
+    expect(screen.queryByTestId('event-social-card-canvas')).toBeNull();
+
+    fireEvent.click(getGenerateSocialCardButton());
+
+    await waitFor(() => expect(screen.getByTestId('event-social-card-canvas')).not.toBeNull());
+  });
+
+  it('opens the dialog reflecting this event\'s own editions, not a blank/default one', async () => {
+    // No editions at all (buildEvent's default) renders the dialog's explicit "no photos" empty
+    // state — one DOM-visible signal, out of several the dialog exposes, that it drew from the
+    // same `event` prop EventFormCard was rendered with, not some other event.
+    renderEventFormCard(buildEvent({ editions: [] }));
+
+    fireEvent.click(getGenerateSocialCardButton());
+
+    await waitFor(() => expect(screen.getByTestId('event-social-card-canvas')).not.toBeNull());
+    expect(screen.getByText(/No photos on this event's editions yet/)).not.toBeNull();
+  });
+
+  it('opens the dialog with this event\'s own gallery photo listed in the background picker', async () => {
+    const editions = [
+      buildEdition({
+        galleries: [{ url: 'https://example.com/a.jpg', title: null, titleEn: null, photographerName: 'Anna', photographerSlug: null, sortOrder: 0 }],
+      }),
+    ];
+    renderEventFormCard(buildEvent({ editions }));
+
+    fireEvent.click(getGenerateSocialCardButton());
+
+    await waitFor(() => expect(screen.getByTestId('event-social-card-canvas')).not.toBeNull());
+    // Confirms the dialog received *this* event's editions/galleries, not an empty/default one —
+    // the "no photos" empty state (asserted in the sibling test above) would show instead
+    // otherwise.
+    expect(screen.getByAltText('Photo by Anna')).not.toBeNull();
   });
 });
