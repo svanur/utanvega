@@ -448,34 +448,45 @@ describe('CompetitionDetailPage location chip (#1829)', () => {
     });
 });
 
-// #2016: the metadata row's tag chips — unlike the list/table view's in-place filter toggle, this
-// page isn't the events list, so each chip links to /?tags=<slug> (RacesPage reads that `tags`
-// query param on mount, same #1951 wiring the filter dropdown already round-trips through).
-describe('CompetitionDetailPage tag chips (#2016)', () => {
+// #2016/#2069: the metadata row's tag chips — unlike the list/table view's in-place filter toggle,
+// this page isn't the events list, so each chip links to /events?tags=<slug> (RacesPage reads that
+// `tags` query param on mount, same #1951 wiring the filter dropdown already round-trips through).
+// That route only renders RacesPage when races_page is enabled (App.tsx), so with races_page off
+// the chip has nowhere correct to send the user and must fall back to plain, non-clickable text —
+// same precedent as the location chip in #1829 above.
+describe('CompetitionDetailPage tag chips (#2016, #2069)', () => {
     const tagMountain = { name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null };
 
     beforeEach(() => {
-        mockEnabledFlags.current = new Set(['climate_normals', 'tags_page']);
+        mockEnabledFlags.current = new Set(['climate_normals', 'tags_page', 'races_page']);
     });
 
-    it('renders a tag chip linking to /?tags=<slug> when tags_page is enabled', () => {
+    it('renders a tag chip linking to /events?tags=<slug> when tags_page and races_page are enabled', () => {
         renderCompetitionDetailPage(makeEvent({ tags: [tagMountain] }));
 
         const link = screen.getByRole('link', { name: 'Mountain run' });
-        expect(link.getAttribute('href')).toBe('/?tags=fjallahlaup');
+        expect(link.getAttribute('href')).toBe('/events?tags=fjallahlaup');
     });
 
     it('renders no tag chip when the event has no tags', () => {
         renderCompetitionDetailPage(makeEvent({ tags: [] }));
 
-        expect(screen.queryAllByRole('link').some(l => l.getAttribute('href')?.startsWith('/?tags='))).toBe(false);
+        expect(screen.queryAllByRole('link').some(l => l.getAttribute('href')?.startsWith('/events?tags='))).toBe(false);
     });
 
     it('renders no tag chip when tags_page is disabled, even though the event has tags', () => {
-        mockEnabledFlags.current = new Set(['climate_normals']);
+        mockEnabledFlags.current = new Set(['climate_normals', 'races_page']);
         renderCompetitionDetailPage(makeEvent({ tags: [tagMountain] }));
 
         expect(screen.queryByText('Mountain run')).toBeNull();
+    });
+
+    it('renders the tag chip as plain, non-clickable text when races_page is disabled, even though tags_page is enabled', () => {
+        mockEnabledFlags.current = new Set(['climate_normals', 'tags_page']);
+        renderCompetitionDetailPage(makeEvent({ tags: [tagMountain] }));
+
+        expect(screen.getByText('Mountain run')).not.toBeNull();
+        expect(screen.queryByRole('link', { name: 'Mountain run' })).toBeNull();
     });
 });
 
