@@ -48,6 +48,7 @@ const EventHealth = lazy(() => import('./pages/EventHealth'));
 const EditionHealth = lazy(() => import('./pages/EditionHealth'));
 const TrailMapView = lazy(() => import('./pages/TrailMapView'));
 const TagManagement = lazy(() => import('./pages/TagManagement'));
+const TagDetailPage = lazy(() => import('./pages/TagDetailPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const FeatureFlagsPage = lazy(() => import('./pages/FeatureFlagsPage'));
 const EventsListPage = lazy(() => import('./pages/EventsListPage'));
@@ -387,7 +388,11 @@ function AdminContent() {
           ) : currentPage === 'map' ? (
             <TrailMapView onEditTrail={(id) => navigate(`/trails/${id}`)} />
           ) : currentPage === 'tags' ? (
-            <TagManagement onNotify={notify} />
+            <Routes>
+              <Route path="/tags/new" element={<TagDetailPage onNotify={notify} />} />
+              <Route path="/tags/:slug" element={<TagDetailPage onNotify={notify} />} />
+              <Route path="/tags" element={<TagManagement onNotify={notify} />} />
+            </Routes>
           ) : currentPage === 'analytics' ? (
             <AnalyticsPage />
           ) : currentPage === 'features' ? (
