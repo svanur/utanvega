@@ -28,6 +28,7 @@ const CARD_HEIGHT = 1080;
 // Fixed text brand mark — admin has no per-host brand detection (it's a single internal tool,
 // unlike frontend's siteForHostname/loadBrandImage — see cardCanvas.ts's header comment).
 const BRAND_TEXT = 'hlaupadagskra.is';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
 // #1992: a second card mode alongside the original "registration opened" one. Each mode owns its
 // own month (they're independent pickers — see registrationMonth/nextMonthMonth below) and its
@@ -261,6 +262,13 @@ export default function SocialMediaPage() {
     // happens in that tile's own onClick (below), not here — this effect only ever needs to
     // *set* an image, never reset one, which keeps it from calling setState synchronously on
     // every run (react-hooks/set-state-in-effect).
+    //
+    // #2060: src points at our own backend proxy (keyed by gallery id), not selectedGallery.url
+    // directly. Many gallery rows store a sportmyndir.is URL, which sends no
+    // Access-Control-Allow-Origin — the CORS-mode load above used to fail onerror for those even
+    // though the plain <img> BackgroundTile thumbnail (unaffected by crossOrigin) rendered the
+    // same URL fine. The proxy re-serves the bytes from our own origin with the CORS header set,
+    // so crossOrigin='anonymous' now succeeds regardless of the upstream host's CORS posture.
     useEffect(() => {
         if (!selectedGallery) return;
         let cancelled = false;
@@ -268,7 +276,7 @@ export default function SocialMediaPage() {
         img.crossOrigin = 'anonymous';
         img.onload = () => { if (!cancelled) { setBackgroundImage(img); setBackgroundLoadError(false); } };
         img.onerror = () => { if (!cancelled) { setBackgroundImage(null); setBackgroundLoadError(true); } };
-        img.src = selectedGallery.url;
+        img.src = `${API_URL}/api/v1/admin/photo-galleries/${selectedGallery.id}/image`;
         return () => { cancelled = true; };
     }, [selectedGallery]);
 
