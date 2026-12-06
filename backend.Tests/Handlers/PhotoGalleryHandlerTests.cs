@@ -581,6 +581,55 @@ public class PhotoGalleryHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task GetPhotoGalleriesPaged_TiedCreatedAt_OrdersDeterministically_AcrossPages()
+    {
+        var edition = await SeedEdition();
+
+        // Three rows sharing an identical CreatedAt (#2052) — with no secondary sort key,
+        // relative order across Skip/Take pages is undefined and a row can appear twice or
+        // be skipped. Explicit Ids let the test assert the exact (CreatedAt DESC, Id DESC) order.
+        var tiedCreatedAt = new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var idLow = new Guid("00000000-0000-0000-0000-000000000001");
+        var idMid = new Guid("00000000-0000-0000-0000-000000000002");
+        var idHigh = new Guid("00000000-0000-0000-0000-000000000003");
+        using (var ctx = _factory.CreateContext())
+        {
+            ctx.PhotoGalleries.Add(new PhotoGallery
+            {
+                Id = idLow, EventEditionId = edition.Id, Url = "https://photos.example.com/tied-low",
+                CreatedAt = tiedCreatedAt,
+            });
+            ctx.PhotoGalleries.Add(new PhotoGallery
+            {
+                Id = idMid, EventEditionId = edition.Id, Url = "https://photos.example.com/tied-mid",
+                CreatedAt = tiedCreatedAt,
+            });
+            ctx.PhotoGalleries.Add(new PhotoGallery
+            {
+                Id = idHigh, EventEditionId = edition.Id, Url = "https://photos.example.com/tied-high",
+                CreatedAt = tiedCreatedAt,
+            });
+            await ctx.SaveChangesAsync();
+        }
+
+        using var ctx2 = _factory.CreateContext();
+        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx2);
+
+        var page1 = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 1), CancellationToken.None);
+        var page2 = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(2, 1), CancellationToken.None);
+        var page3 = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(3, 1), CancellationToken.None);
+
+        // CreatedAt DESC, Id DESC -> idHigh, idMid, idLow, one per page, no duplicate/skip.
+        Assert.Equal(idHigh, page1.Items.Single().Id);
+        Assert.Equal(idMid, page2.Items.Single().Id);
+        Assert.Equal(idLow, page3.Items.Single().Id);
+
+        var seenIds = new[] { page1, page2, page3 }.SelectMany(r => r.Items).Select(i => i.Id).ToList();
+        Assert.Equal(seenIds.Distinct().Count(), seenIds.Count);
+        Assert.Equal(new[] { idHigh, idMid, idLow }.OrderBy(id => id), seenIds.OrderBy(id => id));
+    }
+
+    [Fact]
     public async Task GetPhotoGalleriesPaged_ClampsPageSize_AboveMax()
     {
         var edition = await SeedEdition();
