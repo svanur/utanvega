@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import ShareIcon from '@mui/icons-material/Share';
 import DownloadIcon from '@mui/icons-material/Download';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEvents, type EventSummaryDto } from '../hooks/useEvents';
@@ -176,6 +177,35 @@ export function drawCard(
     ctx.globalAlpha = 1;
 }
 
+// #1993: builds the Instagram caption text shown alongside the rendered card. `events` is the
+// full EventSummaryDto list from useEvents() — matchingEvents (MatchingEvent[]) carries no tags
+// of its own (see MatchingEvent above), so each listed event's tags are read back off its full
+// dto by matching on id. Mirrors drawCard's own date-label formatting (line 156) so the caption
+// and the rendered image never disagree on how a date/date-range is written.
+export function buildCaptionText(heading: string, matchingEvents: MatchingEvent[], events: EventSummaryDto[]): string {
+    const eventsById = new Map(events.map(ev => [ev.id, ev]));
+    const lines = [heading];
+    const hashtags: string[] = [];
+    const seenSlugs = new Set<string>();
+
+    for (const ev of matchingEvents) {
+        const dateLabel = ev.endDate ? `${ev.date.format('D MMM')} – ${ev.endDate.format('D MMM')}` : ev.date.format('D MMM');
+        lines.push(`${ev.name} — ${dateLabel}`);
+
+        for (const tag of eventsById.get(ev.id)?.tags ?? []) {
+            if (seenSlugs.has(tag.slug)) continue;
+            seenSlugs.add(tag.slug);
+            hashtags.push(`#${tag.slug}`);
+        }
+    }
+
+    if (hashtags.length > 0) {
+        lines.push(hashtags.join(' '));
+    }
+
+    return lines.join('\n');
+}
+
 // Thumbnail tile for the background-image picker — shared by the "no background" tile and every
 // PhotoGallery row so selection styling (border/ring) stays in one place.
 function BackgroundTile({ label, imageUrl, selected, onClick }: { label: string; imageUrl: string | null; selected: boolean; onClick: () => void }) {
@@ -251,6 +281,9 @@ export default function SocialMediaPage() {
     const heading = mode === 'registrationOpened'
         ? `EVENTS THAT OPENED REGISTRATION IN ${month.format('MMMM YYYY').toUpperCase()}`
         : `EVENTS IN ${month.format('MMMM YYYY').toUpperCase()}`;
+    // #1993: the caption block mirrors the canvas's own gate (matchingEvents.length > 0, below) —
+    // it's only ever rendered when there's something to caption.
+    const caption = useMemo(() => buildCaptionText(heading, matchingEvents, events), [heading, matchingEvents, events]);
     const filenamePrefix = mode === 'registrationOpened' ? 'registration-opened' : 'events-next-month';
     const emptyMessage = mode === 'registrationOpened'
         ? `No events opened registration in ${month.format('MMMM YYYY')}.`
@@ -313,6 +346,11 @@ export default function SocialMediaPage() {
             setSnackbar('Image saved!');
         }, 'image/png');
     }, [filenamePrefix, month]);
+
+    const handleCopyCaption = useCallback(() => {
+        void navigator.clipboard.writeText(caption);
+        setSnackbar('Caption copied!');
+    }, [caption]);
 
     return (
         <Box sx={{ maxWidth: 1000, mx: 'auto', p: { xs: 1, sm: 3 } }}>
@@ -413,18 +451,38 @@ export default function SocialMediaPage() {
                             {emptyMessage}
                         </Alert>
                     ) : (
-                        <canvas
-                            ref={canvasRef}
-                            data-testid="social-media-canvas"
-                            style={{
-                                width: '100%',
-                                maxWidth: 400,
-                                height: 'auto',
-                                aspectRatio: '1',
-                                borderRadius: 12,
-                                boxShadow: '0 4px 24px rgba(0,0,0,0.15)',
-                            }}
-                        />
+                        <>
+                            <canvas
+                                ref={canvasRef}
+                                data-testid="social-media-canvas"
+                                style={{
+                                    width: '100%',
+                                    maxWidth: 400,
+                                    height: 'auto',
+                                    aspectRatio: '1',
+                                    borderRadius: 12,
+                                    boxShadow: '0 4px 24px rgba(0,0,0,0.15)',
+                                }}
+                            />
+                            <Paper variant="outlined" sx={{ p: 2, mt: 2, width: '100%', maxWidth: 400 }}>
+                                <Typography variant="subtitle2" fontWeight={700} gutterBottom>Caption</Typography>
+                                <Typography
+                                    variant="body2"
+                                    data-testid="social-media-caption"
+                                    sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary', mb: 1.5 }}
+                                >
+                                    {caption}
+                                </Typography>
+                                <Button
+                                    variant="outlined"
+                                    size="small"
+                                    startIcon={<ContentCopyIcon />}
+                                    onClick={handleCopyCaption}
+                                >
+                                    Copy
+                                </Button>
+                            </Paper>
+                        </>
                     )}
                 </Box>
             </Box>
