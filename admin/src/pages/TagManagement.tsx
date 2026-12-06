@@ -101,7 +101,7 @@ function TagManagementInner({ onNotify }: TagManagementProps) {
   }, [focusedTagIndex]);
 
   const handleDelete = async (tag: TagDto) => {
-    if (!confirm(`Delete tag "${tag.name}"? It will be removed from ${tag.trailCount} trail(s).`)) return;
+    if (!confirm(`Delete tag "${tag.name}"? It will be removed from ${tag.trailCount} trail(s) and ${tag.eventCount} event(s).`)) return;
     try {
       await apiFetch(`/api/v1/admin/tags/${tag.id}`, { method: 'DELETE' });
       onNotify(`Tag "${tag.name}" deleted`, 'success');
@@ -155,6 +155,7 @@ function TagManagementInner({ onNotify }: TagManagementProps) {
               <TableCell>Tag</TableCell>
               <TableCell>Slug</TableCell>
               <TableCell align="center">Trails</TableCell>
+              <TableCell align="center">Events</TableCell>
               <TableCell align="right" width={100}>Actions</TableCell>
             </TableRow>
           </TableHead>
@@ -176,6 +177,7 @@ function TagManagementInner({ onNotify }: TagManagementProps) {
                 </TableCell>
                 <TableCell>{tag.slug}</TableCell>
                 <TableCell align="center">{tag.trailCount}</TableCell>
+                <TableCell align="center">{tag.eventCount}</TableCell>
                 <TableCell align="right">
                   <IconButton size="small" onClick={() => openEditTag(tag)}>
                     <EditIcon fontSize="small" />
@@ -188,7 +190,7 @@ function TagManagementInner({ onNotify }: TagManagementProps) {
             ))}
             {filteredTags.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} align="center">
+                <TableCell colSpan={5} align="center">
                   <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
                     {searchQuery.trim() ? `No tags match "${searchQuery}"` : 'No tags yet. Create your first tag!'}
                   </Typography>
