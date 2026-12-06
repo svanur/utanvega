@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import EventSocialCardDialog, { contrastTextColor, drawEventCard, drawTagBadges } from './EventSocialCardDialog';
+import EventSocialCardDialog from './EventSocialCardDialog';
+import { contrastTextColor, drawEventCard, drawTagBadges } from '../../utils/eventSocialCard';
 import type { EventDetailDto, EventEditionDto, EventTagInfo } from '../../hooks/useEvents';
 
 // Minimal CanvasRenderingContext2D stand-in, extended from cardCanvas.test.ts's own fakeCtx with
