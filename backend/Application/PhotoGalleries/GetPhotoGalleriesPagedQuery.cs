@@ -33,8 +33,12 @@ public class GetPhotoGalleriesPagedQueryHandler : IRequestHandler<GetPhotoGaller
 
         var total = await q.CountAsync(cancellationToken);
 
+        // Id as secondary sort key (#2052) — CreatedAt alone ties when rows are seeded/created
+        // in the same tick, which left relative order undefined across Skip/Take pages,
+        // so a row could appear on two pages or be skipped. Id is unique, giving a stable order.
         var items = await q
             .OrderByDescending(g => g.CreatedAt)
+            .ThenByDescending(g => g.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(g => new PhotoGalleryDto(
