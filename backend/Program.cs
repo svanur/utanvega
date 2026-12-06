@@ -334,6 +334,11 @@ builder.Services.AddHttpClient("OpenMeteo");
 // MailerLite's typical response time; if that TTL ever changes, this Timeout must stay below it.
 builder.Services.AddHttpClient("MailerLite")
     .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(20));
+// #2060: backs GetPhotoGalleryImageQuery's server-side proxy fetch of a third-party photo host
+// (e.g. sportmyndir.is) — a bounded timeout so a slow/unreachable upstream can't hang the request
+// indefinitely. The response-size bound itself lives in the handler's read loop, not here.
+builder.Services.AddHttpClient("PhotoGalleryImage")
+    .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<Utanvega.Backend.Infrastructure.Translation.DeepLTranslatorProvider>();
 builder.Services.AddSingleton<Utanvega.Backend.Infrastructure.Newsletter.MailerLiteClientProvider>();
@@ -2226,6 +2231,38 @@ app.MapDelete("/api/v1/admin/photo-galleries/{id:guid}", [Authorize(Policy = "Ad
     return success ? Results.NoContent() : Results.NotFound();
 })
 .WithName("DeletePhotoGallery");
+
+// #2060: deliberately unauthenticated — this backs an <img crossOrigin="anonymous" src=...> on the
+// admin Social Media background picker, and a browser <img> tag cannot attach an Authorization
+// header. The picker's plain thumbnail already hotlinks the same sportmyndir.is URL unauthenticated,
+// so this proxy doesn't expose anything that wasn't already reachable; it's id-scoped only (no raw
+// URL ever accepted) so it can't become an open fetch-any-URL proxy. The existing global
+// app.UseCors("Frontend") policy already attaches Access-Control-Allow-Origin for the admin origin.
+app.MapGet("/api/v1/admin/photo-galleries/{id:guid}/image", async (Guid id, IMediator mediator, HttpContext httpContext) =>
+{
+    try
+    {
+        var result = await mediator.Send(new GetPhotoGalleryImageQuery(id));
+        if (result == null) return Results.NotFound();
+
+        // Mirrors the query's own CacheDuration (24h) so a browser/CDN cache agrees with the
+        // server-side IMemoryCache entry instead of re-validating every load.
+        httpContext.Response.Headers.CacheControl = "public, max-age=86400";
+
+        return Results.Bytes(result.Content, result.ContentType);
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+    {
+        // The row exists but the upstream fetch itself failed — bad status or oversized response
+        // (InvalidOperationException, thrown by the handler), a network-level failure
+        // (HttpRequestException), or the "PhotoGalleryImage" client's configured timeout expiring
+        // (TaskCanceledException). All distinct from the 404 above, which means the row itself
+        // doesn't exist.
+        Log.Warning(ex, "PhotoGallery image proxy failed for {Id}", id);
+        return Results.Problem(detail: "Failed to fetch the upstream image.", statusCode: StatusCodes.Status502BadGateway);
+    }
+})
+.WithName("GetAdminPhotoGalleryImage");
 
 // Admin Edition CRUD
 app.MapPost("/api/v1/admin/events/{eventId:guid}/editions", [Authorize(Policy = "AdminOnly")] async (Guid eventId, CreateEditionCommand command, IMediator mediator) =>

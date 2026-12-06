@@ -1,0 +1,177 @@
+using System.Net;
+using System.Net.Http.Headers;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
+using Moq;
+using Moq.Protected;
+using Utanvega.Backend.Core.Entities;
+using Utanvega.Backend.Tests.WebHost;
+
+namespace Utanvega.Backend.Tests.Endpoints;
+
+/// <summary>
+/// Endpoint-level tests for <c>GET /api/v1/admin/photo-galleries/{id}/image</c> (#2060) — the
+/// server-side proxy backing the Social Media background picker's canvas load, so it works against
+/// PhotoGallery rows whose Url has no Access-Control-Allow-Origin (e.g. sportmyndir.is).
+///
+/// Goes through the real pipeline via <see cref="TestWebApplicationFactory"/>, replacing only the
+/// "PhotoGalleryImage" named <see cref="HttpClient"/> with one backed by a mocked
+/// <see cref="HttpMessageHandler"/> — the same technique <c>NewsletterEndpointTests</c> uses for
+/// "MailerLite". Unlike <c>GetPhotoGalleryImageQueryHandlerTests</c> (handler in isolation), this is
+/// the only place that proves two things that need the *endpoint* and the real MediatR pipeline:
+/// the 404-vs-502 status mapping, and that <c>CachingBehavior</c> (registered as an open generic in
+/// Program.cs) actually serves a second request for the same id without hitting the upstream host
+/// again.
+/// </summary>
+[Collection(TestWebApplicationFactoryCollection.Name)]
+public class PhotoGalleryImageEndpointTests : IDisposable
+{
+    private readonly TestWebApplicationFactory _factory = new();
+
+    public void Dispose() => _factory.Dispose();
+
+    private async Task<Guid> SeedGalleryAsync(string url = "https://sportmyndir.is/photo.jpg")
+    {
+        using var db = _factory.CreateDbContext();
+        var ev = new Event
+        {
+            Name = "Test Event",
+            Slug = $"test-event-{Guid.NewGuid():N}",
+            Type = EventType.Race,
+            Status = EventStatus.Active,
+        };
+        var edition = new EventEdition
+        {
+            EventId = ev.Id,
+            RegistrationStatus = RegistrationStatus.NotRequired,
+        };
+        db.Events.Add(ev);
+        db.EventEditions.Add(edition);
+        await db.SaveChangesAsync();
+
+        var gallery = new PhotoGallery { EventEditionId = edition.Id, Url = url };
+        db.PhotoGalleries.Add(gallery);
+        await db.SaveChangesAsync();
+        return gallery.Id;
+    }
+
+    private static Mock<HttpMessageHandler> MockHandlerReturning(HttpStatusCode statusCode, byte[] body, string contentType)
+    {
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() =>
+            {
+                var content = new ByteArrayContent(body);
+                content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                return new HttpResponseMessage { StatusCode = statusCode, Content = content };
+            });
+        return handlerMock;
+    }
+
+    private HttpClient CreateClientWithUpstreamBackedBy(HttpMessageHandler handler)
+    {
+        // Overrides only the "PhotoGalleryImage" named client's transport, via the same
+        // HttpClientFactoryOptions hook AddHttpClient(name) itself configures — every other named
+        // client (OpenMeteo, MailerLite, the email sender) keeps talking through the real
+        // IHttpClientFactory untouched, unlike swapping the whole factory for a mock.
+        var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.Configure<HttpClientFactoryOptions>("PhotoGalleryImage", options =>
+            {
+                options.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = handler);
+            });
+        }));
+
+        return factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task UnknownId_Returns404()
+    {
+        var handlerMock = MockHandlerReturning(HttpStatusCode.OK, [1, 2, 3], "image/jpeg");
+        var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
+
+        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{Guid.NewGuid()}/image");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        handlerMock.Protected().Verify("SendAsync", Times.Never(), ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpstreamFetchFailure_Returns502_NotRaw500()
+    {
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerReturning(HttpStatusCode.InternalServerError, [], "text/plain");
+        var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
+
+        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task KnownId_Returns200_WithUpstreamBytesAndContentType()
+    {
+        var id = await SeedGalleryAsync();
+        byte[] body = [0xFF, 0xD8, 0xFF, 0xE0]; // JPEG magic bytes — contents don't need to be a
+        // real decodable image for this test, just distinguishable bytes to assert on.
+        var handlerMock = MockHandlerReturning(HttpStatusCode.OK, body, "image/jpeg");
+        var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
+
+        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(body, await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task SameId_RequestedTwice_SecondRequestServedFromCache_UpstreamFetchedOnce()
+    {
+        // #2060 acceptance criterion: a repeat request for the same gallery id must not re-fetch
+        // sportmyndir.is — proven here via the real CachingBehavior pipeline (registered in
+        // Program.cs), not a mock of it.
+        var id = await SeedGalleryAsync();
+        byte[] body = [1, 2, 3, 4];
+        var handlerMock = MockHandlerReturning(HttpStatusCode.OK, body, "image/jpeg");
+        var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
+
+        var first = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+        var second = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(body, await second.Content.ReadAsByteArrayAsync());
+        handlerMock.Protected().Verify("SendAsync", Times.Once(), ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Response_CarriesCacheControlHeader()
+    {
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerReturning(HttpStatusCode.OK, [1, 2, 3], "image/jpeg");
+        var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
+
+        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+
+        Assert.NotNull(response.Headers.CacheControl);
+        Assert.True(response.Headers.CacheControl!.Public);
+    }
+
+    [Fact]
+    public async Task AnonymousRequest_IsNotRejected()
+    {
+        // Deliberately unauthenticated by design (#2060) — an <img src> can't carry an
+        // Authorization header. A plain CreateClient() (no fake-auth headers) must not get a 401,
+        // unlike every other admin PhotoGallery endpoint.
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerReturning(HttpStatusCode.OK, [1, 2, 3], "image/jpeg");
+        var client = CreateClientWithUpstreamBackedBy(handlerMock.Object);
+
+        var response = await client.GetAsync($"/api/v1/admin/photo-galleries/{id}/image");
+
+        Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+}
