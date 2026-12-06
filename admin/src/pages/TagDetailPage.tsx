@@ -27,7 +27,8 @@ import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import SaveIcon from '@mui/icons-material/Save';
 import TranslateIcon from '@mui/icons-material/Translate';
-import { useTags } from '../hooks/useTags';
+import { useQueryClient } from '@tanstack/react-query';
+import { useTags, TAGS_QUERY_KEY, type TagDto } from '../hooks/useTags';
 import { useTrails, trailStatusLabel, type Trail } from '../hooks/useTrails';
 import { useEvents, type EventSummaryDto } from '../hooks/useEvents';
 import { apiFetch } from '../hooks/api';
@@ -65,6 +66,7 @@ function TagDetailPageInner({ onNotify }: Props) {
     const handleBackToList = useBackToList('/tags');
     const isNew = slug === 'new';
 
+    const queryClient = useQueryClient();
     const { tags, loading: tagsLoading, refresh } = useTags();
     const { trails, loading: trailsLoading } = useTrails();
     const { events, loading: eventsLoading } = useEvents();
@@ -126,15 +128,28 @@ function TagDetailPageInner({ onNotify }: Props) {
                 onNotify(`Tag "${name}" updated`, 'success');
                 refresh();
                 if (slugUnlocked && localSlug && localSlug !== tag.slug) {
+                    // Patch the cache before navigating, same as OrganizerDetailPage.tsx:178-184 —
+                    // refresh() above only invalidates (async refetch), so without this the new
+                    // route's `!isNew && !tag` guard would find the stale slug and 404 for a frame.
+                    queryClient.setQueryData(TAGS_QUERY_KEY, (old: TagDto[] | undefined) =>
+                        old?.map(t => t.id === tag.id ? { ...t, name, nameEn: nameEn || null, color, slug: localSlug } : t) ?? []
+                    );
                     navigate(`/tags/${localSlug}`, { replace: true });
                 }
             } else {
-                const created = await apiFetch<{ slug: string }>('/api/v1/admin/tags', {
+                const created = await apiFetch<{ id: string; name: string; slug: string; color: string | null }>('/api/v1/admin/tags', {
                     method: 'POST',
                     body: JSON.stringify({ name, nameEn: nameEn || undefined, color }),
                 });
                 onNotify(`Tag "${name}" created`, 'success');
                 refresh();
+                // Same cache-patch-before-navigate reasoning as the rename branch above: a brand
+                // new tag isn't in the `tags` list yet when refresh()'s invalidation is still
+                // in flight, and /tags/<new slug> would otherwise hit the "Tag not found" guard.
+                queryClient.setQueryData(TAGS_QUERY_KEY, (old: TagDto[] | undefined) => [
+                    ...(old ?? []),
+                    { id: created.id, name: created.name, nameEn: nameEn || null, slug: created.slug, color: created.color, trailCount: 0, eventCount: 0 },
+                ]);
                 navigate(`/tags/${created.slug}`, { replace: true });
             }
         } catch {
