@@ -1742,7 +1742,10 @@
             "cutoff": "Time Limit",
             "resaleLink": "Ticket resale group",
             "resaleHref": "https://www.facebook.com/groups/1146319782540776",
-            "certifications": "Credentials"
+            "certifications": "Credentials",
+            "moreTags_one": "+{{count}} more tag",
+            "moreTags_other": "+{{count}} more tags",
+            "moreTags": "+{{count}} more tags"
         },
         "nearMe": {
             "label": "Near me",

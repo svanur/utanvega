@@ -314,6 +314,15 @@ export default function CompetitionDetailPage({ mode, onToggleMode }: Competitio
     const theme = useTheme();
     const { isEnabled } = useFeatureFlags();
     const locationsEnabled = isEnabled('locations_page');
+    // #2016: gates the metadata row's tag chips below, mirrors TrailCard.tsx:96/RacesPage's own
+    // tagsEnabled.
+    const tagsEnabled = isEnabled('tags_page');
+    // #2069: the tag chips link into RacesPage's own `tags` URL param (see RacesPage.tsx:445),
+    // which only has a route (`/` or `/events`) when races_page is on — with it off, `/` resolves
+    // to HomePage's trail list instead, so the chip would silently land on the wrong page. Fall
+    // back to a non-clickable chip in that case, same as the locationName/organizerName chips
+    // above do when they're missing the slug needed to link anywhere.
+    const racesPageEnabled = isEnabled('races_page');
     const { locations } = useLocations();
     const { toggleFavoriteEvent, isFavoriteEvent } = useFavoriteEvents();
 
@@ -927,6 +936,37 @@ export default function CompetitionDetailPage({ mode, onToggleMode }: Competitio
                                 onClick={() => racesHeadingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                             />
                         )}
+                        {/* #2016/#2069: tag chips — this page isn't the events list, so clicking one navigates to
+                            `/events?tags=<slug>` (RacesPage reads the `tags` query param on mount) rather than
+                            toggling a local filter in place, unlike the list/table view's chips. `/events` only
+                            routes to RacesPage when races_page is enabled (see App.tsx), so with that flag off
+                            there's no races list to send the user to — render a non-clickable chip instead. */}
+                        {tagsEnabled && event.tags?.map(tag => (
+                            racesPageEnabled
+                                ? <Chip
+                                    key={tag.slug}
+                                    label={loc(tag.name, tag.nameEn) ?? tag.name}
+                                    size="small"
+                                    component={RouterLink}
+                                    to={`/events?tags=${tag.slug}`}
+                                    clickable
+                                    sx={{
+                                        backgroundColor: tag.color || undefined,
+                                        color: tag.color ? '#fff' : undefined,
+                                    }}
+                                    variant={tag.color ? 'filled' : 'outlined'}
+                                  />
+                                : <Chip
+                                    key={tag.slug}
+                                    label={loc(tag.name, tag.nameEn) ?? tag.name}
+                                    size="small"
+                                    sx={{
+                                        backgroundColor: tag.color || undefined,
+                                        color: tag.color ? '#fff' : undefined,
+                                    }}
+                                    variant={tag.color ? 'filled' : 'outlined'}
+                                  />
+                        ))}
                     </Stack>
 
                     {event.alertMessage && (
