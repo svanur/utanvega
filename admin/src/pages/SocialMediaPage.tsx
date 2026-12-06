@@ -435,6 +435,7 @@ export default function SocialMediaPage() {
                             startIcon={<DownloadIcon />}
                             onClick={handleSave}
                             disabled={matchingEvents.length === 0}
+                            sx={{ minHeight: 44 }}
                         >
                             Save Image
                         </Button>
