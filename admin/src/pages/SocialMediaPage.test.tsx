@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
-import SocialMediaPage, { drawCard, filterNextMonthEvents } from './SocialMediaPage';
+import SocialMediaPage, { buildCaptionText, drawCard, filterNextMonthEvents } from './SocialMediaPage';
 import type { EventSummaryDto } from '../hooks/useEvents';
 
 // SocialMediaPage transitively imports hooks/api.ts via useEvents/usePhotoGalleriesList, which
@@ -368,5 +368,84 @@ describe('drawCard', () => {
         ], null, null);
 
         expect(fillTextCalls).toContain('28 Feb – 2 Mar');
+    });
+});
+
+// #1993 — the caption/hashtag text block shown alongside the rendered card.
+describe('buildCaptionText', () => {
+    const heading = 'EVENTS IN MARCH 2026';
+
+    it('includes one line per listed event, with its name and formatted date', () => {
+        const a = makeEvent({ id: 'a', name: 'Spring Trail Race' });
+        const b = makeEvent({ id: 'b', name: 'Fjord Fun Run' });
+        const matching = [
+            { id: 'a', name: 'Spring Trail Race', date: dayjs('2026-03-15') },
+            { id: 'b', name: 'Fjord Fun Run', date: dayjs('2026-03-22') },
+        ];
+
+        const caption = buildCaptionText(heading, matching, [a, b]);
+
+        expect(caption).toContain('Spring Trail Race — 15 Mar');
+        expect(caption).toContain('Fjord Fun Run — 22 Mar');
+    });
+
+    it('dedupes a hashtag shared by two listed events down to a single occurrence', () => {
+        const a = makeEvent({ id: 'a', name: 'Race A', tags: [{ name: 'Trail', nameEn: null, slug: 'trail', color: null }] });
+        const b = makeEvent({ id: 'b', name: 'Race B', tags: [{ name: 'Trail', nameEn: null, slug: 'trail', color: null }] });
+        const matching = [
+            { id: 'a', name: 'Race A', date: dayjs('2026-03-15') },
+            { id: 'b', name: 'Race B', date: dayjs('2026-03-16') },
+        ];
+
+        const caption = buildCaptionText(heading, matching, [a, b]);
+        const occurrences = caption.split('#trail').length - 1;
+
+        expect(occurrences).toBe(1);
+    });
+
+    it('contributes no hashtags for an event with no tags', () => {
+        const untagged = makeEvent({ id: 'a', name: 'Untagged Race', tags: null });
+        const matching = [{ id: 'a', name: 'Untagged Race', date: dayjs('2026-03-15') }];
+
+        const caption = buildCaptionText(heading, matching, [untagged]);
+
+        expect(caption).not.toContain('#');
+    });
+});
+
+describe('Caption block and Copy button', () => {
+    afterEach(() => {
+        cleanup();
+        apiFetchMock.mockReset();
+    });
+
+    it('shows a caption with per-event lines and deduped hashtags, and Copy writes it verbatim to the clipboard', async () => {
+        const writeTextMock = vi.fn().mockResolvedValue(undefined);
+        Object.assign(navigator, { clipboard: { writeText: writeTextMock } });
+
+        const inMonth = makeEvent({
+            id: 'in-month',
+            name: 'In-Month Race',
+            registrationOpens: now.date(10).toISOString(),
+            tags: [{ name: 'Trail', nameEn: null, slug: 'trail', color: null }],
+        });
+
+        apiFetchMock.mockImplementation((endpoint: string) => {
+            if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([inMonth]);
+            if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [], total: 0 });
+            return Promise.resolve([]);
+        });
+
+        renderPage();
+
+        const captionEl = await screen.findByTestId('social-media-caption');
+        expect(captionEl.textContent).toContain('In-Month Race');
+        expect(captionEl.textContent).toContain('#trail');
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+        });
+
+        expect(writeTextMock).toHaveBeenCalledWith(captionEl.textContent);
     });
 });
