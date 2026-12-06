@@ -448,6 +448,37 @@ describe('CompetitionDetailPage location chip (#1829)', () => {
     });
 });
 
+// #2016: the metadata row's tag chips — unlike the list/table view's in-place filter toggle, this
+// page isn't the events list, so each chip links to /?tags=<slug> (RacesPage reads that `tags`
+// query param on mount, same #1951 wiring the filter dropdown already round-trips through).
+describe('CompetitionDetailPage tag chips (#2016)', () => {
+    const tagMountain = { name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null };
+
+    beforeEach(() => {
+        mockEnabledFlags.current = new Set(['climate_normals', 'tags_page']);
+    });
+
+    it('renders a tag chip linking to /?tags=<slug> when tags_page is enabled', () => {
+        renderCompetitionDetailPage(makeEvent({ tags: [tagMountain] }));
+
+        const link = screen.getByRole('link', { name: 'Mountain run' });
+        expect(link.getAttribute('href')).toBe('/?tags=fjallahlaup');
+    });
+
+    it('renders no tag chip when the event has no tags', () => {
+        renderCompetitionDetailPage(makeEvent({ tags: [] }));
+
+        expect(screen.queryAllByRole('link').some(l => l.getAttribute('href')?.startsWith('/?tags='))).toBe(false);
+    });
+
+    it('renders no tag chip when tags_page is disabled, even though the event has tags', () => {
+        mockEnabledFlags.current = new Set(['climate_normals']);
+        renderCompetitionDetailPage(makeEvent({ tags: [tagMountain] }));
+
+        expect(screen.queryByText('Mountain run')).toBeNull();
+    });
+});
+
 // #1830: the header-level race-count pill (CompetitionDetailPage.tsx:891-897) was purely
 // informational, with no way to jump to the "Distances" heading (:1187-1191) it summarizes.
 describe('CompetitionDetailPage race-count pill scroll (#1830)', () => {

@@ -72,7 +72,7 @@ import VideocamIcon from '@mui/icons-material/Videocam';
 import { useEvents, type EventSummary } from '../hooks/useEvents';
 import { useLocationTree } from '../hooks/useLocations';
 import type { LocationTreeNode } from '../hooks/useLocations';
-import { API_URL } from '../hooks/useTrails';
+import { API_URL, type TagInfo } from '../hooks/useTrails';
 import { downloadIcs } from '../utils/calendarLinks';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { toUserFriendlyFetchError } from '../utils/apiErrors';
@@ -209,6 +209,10 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
         });
     }, [queryClient]);
     const { isEnabled } = useFeatureFlags();
+    // #2016: gates event tag chips in list/table view, mirrors TrailCard.tsx:96. The existing
+    // #1951 tag-filter dropdown (availableTags, further down) predates this flag and stays
+    // ungated — out of scope here.
+    const tagsEnabled = isEnabled('tags_page');
     const navigate = useNavigate();
     const theme = useTheme();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -772,6 +776,42 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
             ...f,
             months: f.months.includes(idx) ? f.months.filter(m => m !== idx) : [...f.months, idx],
         })), []);
+
+    // #2016: in-place tag toggle for chips clicked on an event card/table row — same add/remove
+    // logic as the #1951 filter-dropdown chip (line ~1300), reused here so clicking a tag chip on
+    // a card narrows the list the same way the dropdown does, without navigating away.
+    const toggleTag = useCallback((slug: string) =>
+        setFilters(f => ({
+            ...f,
+            selectedTags: f.selectedTags.includes(slug) ? f.selectedTags.filter(s => s !== slug) : [...f.selectedTags, slug],
+        })), []);
+
+    // #2016: tag chip row shared by RacesPage's three event-card render blocks (list view only —
+    // EventTableView renders its own compact cell). Mirrors TrailCard.tsx:431-450's chip styling
+    // (filled+tag.color when set, outlined otherwise). Returns null when tags are off or the event
+    // has none, so no empty row is left behind.
+    const renderEventTagChips = useCallback((tags: TagInfo[] | null | undefined) => {
+        if (!tagsEnabled || !tags || tags.length === 0) return null;
+        return (
+            <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ mt: 0.5 }}>
+                {tags.map(tag => (
+                    <Chip
+                        key={tag.slug}
+                        label={loc(tag.name, tag.nameEn) ?? tag.name}
+                        size="small"
+                        onClick={(e) => { e.stopPropagation(); e.preventDefault(); toggleTag(tag.slug); }}
+                        sx={{
+                            backgroundColor: tag.color || undefined,
+                            color: tag.color ? '#fff' : undefined,
+                            fontSize: '0.7rem',
+                            cursor: 'pointer',
+                        }}
+                        variant={tag.color ? 'filled' : 'outlined'}
+                    />
+                ))}
+            </Stack>
+        );
+    }, [tagsEnabled, loc, toggleTag]);
 
     const filtered = useMemo(() => {
         const q = search.toLowerCase().trim();
@@ -1619,6 +1659,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                                                         {t('races.results', 'Results')}
                                                                     </Button>
                                                                 )}
+                                                                {renderEventTagChips(comp.tags)}
                                                             </Box>
                                                                 <Chip
                                                                 label={getCountdownLabel(effectiveDaysUntil, t)}
@@ -1858,6 +1899,8 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                                                 <Chip label={race.distanceLabel} size="small" variant="outlined" color={getTicketStatusColor(race.ticketStatus)} />
                                                             </Box>
                                                         )}
+                                                        {/* Tags */}
+                                                        {renderEventTagChips(comp.tags)}
                                                         <Typography variant="caption" color="primary" sx={{ mt: 0.75, display: 'block', fontWeight: 500, textAlign: 'right' }}>
                                                             {t('common.viewDetails')} →
                                                         </Typography>
@@ -2178,6 +2221,9 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                                                 </Stack>
                                             )}
 
+                                            {/* Row 5b: tags */}
+                                            {renderEventTagChips(comp.tags)}
+
                                             {/* Resale link */}
                                             {isEnabled('resale_tickets', false)
                                                 && (comp.activityType === 'Running' || comp.activityType === 'TrailRunning')
@@ -2227,7 +2273,7 @@ export default function RacesPage({ mode, onToggleMode, showQuote = false }: Rac
                     )
                 ) : viewMode === 'table' ? (
                     <Suspense fallback={<Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}>
-                        <EventTableView events={sortedFiltered} userLocation={userLocation} onToggleFavorite={toggleFavoriteEvent} isFavoriteEvent={isFavoriteEvent} weekRange={weekRange} months={filters.months} sortField={sortField} sortDir={sortDir} onSortChange={handleTableSortChange} />
+                        <EventTableView events={sortedFiltered} userLocation={userLocation} onToggleFavorite={toggleFavoriteEvent} isFavoriteEvent={isFavoriteEvent} weekRange={weekRange} months={filters.months} sortField={sortField} sortDir={sortDir} onSortChange={handleTableSortChange} tagsEnabled={tagsEnabled} onToggleTag={toggleTag} />
                     </Suspense>
                 ) : (
                     <Suspense fallback={<Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}>

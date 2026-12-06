@@ -1742,7 +1742,10 @@
             "cutoff": "Tímamörk",
             "resaleLink": "Sala og skipti á miðum",
             "resaleHref": "https://www.facebook.com/groups/1146319782540776",
-            "certifications": "Vottun"
+            "certifications": "Vottun",
+            "moreTags_one": "+{{count}} merki til viðbótar",
+            "moreTags_other": "+{{count}} merki til viðbótar",
+            "moreTags": "+{{count}} merki til viðbótar"
         },
         "nearMe": {
             "label": "Nærri mér",

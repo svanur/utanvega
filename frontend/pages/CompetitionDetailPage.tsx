@@ -314,6 +314,9 @@ export default function CompetitionDetailPage({ mode, onToggleMode }: Competitio
     const theme = useTheme();
     const { isEnabled } = useFeatureFlags();
     const locationsEnabled = isEnabled('locations_page');
+    // #2016: gates the metadata row's tag chips below, mirrors TrailCard.tsx:96/RacesPage's own
+    // tagsEnabled.
+    const tagsEnabled = isEnabled('tags_page');
     const { locations } = useLocations();
     const { toggleFavoriteEvent, isFavoriteEvent } = useFavoriteEvents();
 
@@ -927,6 +930,24 @@ export default function CompetitionDetailPage({ mode, onToggleMode }: Competitio
                                 onClick={() => racesHeadingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                             />
                         )}
+                        {/* #2016: tag chips — this page isn't the events list, so clicking one navigates to
+                            `/?tags=<slug>` (RacesPage reads the `tags` query param on mount) rather than
+                            toggling a local filter in place, unlike the list/table view's chips. */}
+                        {tagsEnabled && event.tags?.map(tag => (
+                            <Chip
+                                key={tag.slug}
+                                label={loc(tag.name, tag.nameEn) ?? tag.name}
+                                size="small"
+                                component={RouterLink}
+                                to={`/?tags=${tag.slug}`}
+                                clickable
+                                sx={{
+                                    backgroundColor: tag.color || undefined,
+                                    color: tag.color ? '#fff' : undefined,
+                                }}
+                                variant={tag.color ? 'filled' : 'outlined'}
+                            />
+                        ))}
                     </Stack>
 
                     {event.alertMessage && (
