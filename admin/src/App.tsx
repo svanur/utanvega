@@ -108,12 +108,13 @@ const PAGE_PATHS: Record<PageKey, string> = {
   'social-media': '/social-media',
 };
 
-function pathToPage(pathname: string): PageKey {
+export function pathToPage(pathname: string): PageKey {
   if (pathname.startsWith('/events')) return 'events';
   if (pathname.startsWith('/trails')) return 'trails';
   if (pathname.startsWith('/locations')) return 'locations';
   if (pathname.startsWith('/organizers')) return 'organizers';
   if (pathname.startsWith('/photographers')) return 'photographers';
+  if (pathname.startsWith('/tags')) return 'tags';
   const entry = Object.entries(PAGE_PATHS).find(([, path]) => path === pathname);
   return (entry?.[0] as PageKey) ?? 'dashboard';
 }
