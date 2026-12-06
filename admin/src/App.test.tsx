@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { pathToPage } from './App';
+import { describe, expect, it, vi } from 'vitest';
+
+// Importing './App' pulls in its whole module graph, including hooks/supabase.ts, which
+// calls requireEnv('VITE_SUPABASE_URL') at module-evaluation time (see #1950) — this throws
+// in CI/any clean checkout with no .env.local. Mock it here, the same workaround other
+// *.test.tsx files use for the same chain, so pathToPage can be imported in isolation.
+vi.mock('./hooks/supabase', () => ({ supabase: {} }));
+
+const { pathToPage } = await import('./App');
 
 // Issue #2081: pathToPage() had explicit startsWith() prefix cases for every other
 // nested-route page (/events, /trails, /locations, /organizers, /photographers) but not
