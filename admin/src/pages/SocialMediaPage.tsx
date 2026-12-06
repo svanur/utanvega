@@ -58,12 +58,16 @@ export function filterRegistrationOpenedEvents(events: EventSummaryDto[], month:
 }
 
 // #1992: events whose edition falls in (or overlaps, for multi-day events) the selected month.
-// Visibility mirrors EventsListPage's existing scheduling-view rule (EventsListPage.tsx:902,1021) —
 // Cancelled, Hidden and Unlisted events never qualify, nor does an event whose upcoming edition is
 // effectively cancelled (editionEffectiveCancelled is edition-level, independent of ev.status — an
-// Active event can still have its relevant edition effectively cancelled). A multi-day event's date
-// range is [nextEditionDate, endDisplayDate ?? nextEditionDate]; it qualifies if that range overlaps
-// the selected month at all, even if only its end (or only its start) falls inside it.
+// Active event can still have its relevant edition effectively cancelled). This exclusion rule is
+// this view's own — it is not drawn from EventsListPage.tsx: EventsListPage.tsx:902,1021 only apply
+// row styling (a background wash for Hidden/Unlisted rows, a "Cancelled" chip for
+// editionEffectiveCancelled) rather than filtering anything out, and EventsListPage.tsx:312,347,511
+// apply a narrower Cancelled-only rule (no Hidden/Unlisted check) used for its "needs attention"
+// counts. A multi-day event's date range is [nextEditionDate, endDisplayDate ?? nextEditionDate];
+// it qualifies if that range overlaps the selected month at all, even if only its end (or only its
+// start) falls inside it.
 export function filterNextMonthEvents(events: EventSummaryDto[], month: Dayjs): MatchingEvent[] {
     const monthStart = month.startOf('month');
     const monthEnd = month.endOf('month');
