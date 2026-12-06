@@ -2195,7 +2195,7 @@ app.MapGet("/api/v1/admin/editions/{editionId:guid}/photo-galleries", [Authorize
 // Edition-agnostic, paged listing across all PhotoGallery rows — backs the Social Media
 // background picker (#1990), which needs a library to browse rather than one edition's photos.
 app.MapGet("/api/v1/admin/photo-galleries", [Authorize(Policy = "AdminOnly")] async (
-    IMediator mediator, int page = 1, int pageSize = 25) =>
+    IMediator mediator, int page = 1, int pageSize = 100) =>
 {
     var result = await mediator.Send(new GetPhotoGalleriesPagedQuery(page, pageSize));
     return Results.Ok(result);
