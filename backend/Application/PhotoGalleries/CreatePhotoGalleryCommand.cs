@@ -20,11 +20,14 @@ public class CreatePhotoGalleryCommandHandler : IRequestHandler<CreatePhotoGalle
 {
     private readonly UtanvegaDbContext _context;
     private readonly ICacheInvalidator _cacheInvalidator;
+    private readonly IPhotoGalleryUrlRehostService _rehostService;
 
-    public CreatePhotoGalleryCommandHandler(UtanvegaDbContext context, ICacheInvalidator cacheInvalidator)
+    public CreatePhotoGalleryCommandHandler(
+        UtanvegaDbContext context, ICacheInvalidator cacheInvalidator, IPhotoGalleryUrlRehostService rehostService)
     {
         _context = context;
         _cacheInvalidator = cacheInvalidator;
+        _rehostService = rehostService;
     }
 
     public async Task<Guid> Handle(CreatePhotoGalleryCommand request, CancellationToken cancellationToken)
@@ -51,6 +54,12 @@ public class CreatePhotoGalleryCommandHandler : IRequestHandler<CreatePhotoGalle
             SortOrder = request.SortOrder,
             CreatedBy = request.CreatedBy,
         };
+
+        // #2070: re-host the admin-entered external Url into our own storage before saving — on any
+        // failure RehostAsync falls back to gallery.Url unchanged, so this can never block the save.
+        // gallery.Id is already assigned (PhotoGallery.Id's property initializer runs above), so the
+        // rehost's own failure logging can reference the real row id before SaveChangesAsync runs.
+        gallery.Url = await _rehostService.RehostAsync(gallery.Url, gallery.Id, cancellationToken);
 
         _context.PhotoGalleries.Add(gallery);
         await _context.SaveChangesAsync(cancellationToken);

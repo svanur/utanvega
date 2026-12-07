@@ -18,11 +18,14 @@ public class UpdatePhotoGalleryCommandHandler : IRequestHandler<UpdatePhotoGalle
 {
     private readonly UtanvegaDbContext _context;
     private readonly ICacheInvalidator _cacheInvalidator;
+    private readonly IPhotoGalleryUrlRehostService _rehostService;
 
-    public UpdatePhotoGalleryCommandHandler(UtanvegaDbContext context, ICacheInvalidator cacheInvalidator)
+    public UpdatePhotoGalleryCommandHandler(
+        UtanvegaDbContext context, ICacheInvalidator cacheInvalidator, IPhotoGalleryUrlRehostService rehostService)
     {
         _context = context;
         _cacheInvalidator = cacheInvalidator;
+        _rehostService = rehostService;
     }
 
     public async Task<bool> Handle(UpdatePhotoGalleryCommand request, CancellationToken cancellationToken)
@@ -33,7 +36,12 @@ public class UpdatePhotoGalleryCommandHandler : IRequestHandler<UpdatePhotoGalle
             .FirstOrDefaultAsync(g => g.Id == request.Id, cancellationToken);
         if (gallery is null) return false;
 
-        gallery.Url = request.Url;
+        // #2070: only re-host when the Url actually changed — re-submitting the same (possibly
+        // already-our-own-storage) Url on every unrelated field edit would otherwise re-fetch and
+        // re-upload it needlessly on every save.
+        gallery.Url = string.Equals(request.Url, gallery.Url, StringComparison.Ordinal)
+            ? gallery.Url
+            : await _rehostService.RehostAsync(request.Url, gallery.Id, cancellationToken);
         gallery.PhotographerId = request.PhotographerId;
         gallery.Title = request.Title;
         gallery.TitleEn = request.TitleEn;
