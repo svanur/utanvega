@@ -447,5 +447,39 @@ describe('Caption block and Copy button', () => {
         });
 
         expect(writeTextMock).toHaveBeenCalledWith(captionEl.textContent);
+        expect(await screen.findByText('Caption copied!')).toBeTruthy();
+    });
+
+    // #2067 — a rejected clipboard write used to still show "Caption copied!" because the write
+    // was fired-and-forgotten; this asserts the awaited version shows a distinct error toast
+    // instead, and never the success one, when the write rejects.
+    it('shows a distinct error snackbar (not the success one) when the clipboard write rejects', async () => {
+        const writeTextMock = vi.fn().mockRejectedValue(new Error('denied'));
+        Object.assign(navigator, { clipboard: { writeText: writeTextMock } });
+
+        const inMonth = makeEvent({
+            id: 'in-month',
+            name: 'In-Month Race',
+            registrationOpens: now.date(10).toISOString(),
+        });
+
+        apiFetchMock.mockImplementation((endpoint: string) => {
+            if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([inMonth]);
+            if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [], total: 0 });
+            return Promise.resolve([]);
+        });
+
+        renderPage();
+
+        await screen.findByTestId('social-media-caption');
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+        });
+
+        expect(writeTextMock).toHaveBeenCalled();
+        const errorToast = await screen.findByText(/could not copy caption/i);
+        expect(errorToast).toBeTruthy();
+        expect(screen.queryByText('Caption copied!')).toBeNull();
     });
 });
