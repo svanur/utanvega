@@ -2232,13 +2232,20 @@ app.MapDelete("/api/v1/admin/photo-galleries/{id:guid}", [Authorize(Policy = "Ad
 })
 .WithName("DeletePhotoGallery");
 
-// #2060: deliberately unauthenticated — this backs an <img crossOrigin="anonymous" src=...> on the
-// admin Social Media background picker, and a browser <img> tag cannot attach an Authorization
-// header. The picker's plain thumbnail already hotlinks the same sportmyndir.is URL unauthenticated,
-// so this proxy doesn't expose anything that wasn't already reachable; it's id-scoped only (no raw
-// URL ever accepted) so it can't become an open fetch-any-URL proxy. The existing global
-// app.UseCors("Frontend") policy already attaches Access-Control-Allow-Origin for the admin origin.
-app.MapGet("/api/v1/admin/photo-galleries/{id:guid}/image", async (Guid id, IMediator mediator, HttpContext httpContext) =>
+// #2060/#2062: deliberately unauthenticated — this backs an <img crossOrigin="anonymous" src=...>
+// on the admin Social Media background picker, and a browser <img> tag cannot attach an
+// Authorization header. The picker's plain thumbnail already hotlinks the same sportmyndir.is URL
+// unauthenticated, so this proxy doesn't expose anything that wasn't already reachable; it's
+// id-scoped only (no raw URL ever accepted) so it can't become an open fetch-any-URL proxy. The
+// existing global app.UseCors("Frontend") policy already attaches Access-Control-Allow-Origin for
+// the admin origin.
+//
+// Deliberately NOT under /api/v1/admin/ (unlike every other PhotoGallery route above) precisely
+// because every admin-prefixed route elsewhere carries [Authorize(Policy = "AdminOnly")] — leaving
+// this one admin-prefixed but unauthenticated would read as a missed [Authorize], not a design
+// choice, to anyone scanning for that convention. The /api/v1/media/ prefix signals "public asset
+// proxy" instead.
+app.MapGet("/api/v1/media/photo-galleries/{id:guid}/image", async (Guid id, IMediator mediator, HttpContext httpContext) =>
 {
     try
     {
@@ -2262,7 +2269,7 @@ app.MapGet("/api/v1/admin/photo-galleries/{id:guid}/image", async (Guid id, IMed
         return Results.Problem(detail: "Failed to fetch the upstream image.", statusCode: StatusCodes.Status502BadGateway);
     }
 })
-.WithName("GetAdminPhotoGalleryImage");
+.WithName("GetPhotoGalleryImage");
 
 // Admin Edition CRUD
 app.MapPost("/api/v1/admin/events/{eventId:guid}/editions", [Authorize(Policy = "AdminOnly")] async (Guid eventId, CreateEditionCommand command, IMediator mediator) =>

@@ -6,7 +6,8 @@ using Utanvega.Backend.Infrastructure.Persistence;
 namespace Utanvega.Backend.Application.PhotoGalleries;
 
 /// <summary>
-/// Backs <c>GET /api/v1/admin/photo-galleries/{id}/image</c> (#2060) — a server-side proxy for the
+/// Backs <c>GET /api/v1/media/photo-galleries/{id}/image</c> (#2060, moved off the
+/// <c>/api/v1/admin/</c> prefix in #2062) — a server-side proxy for the
 /// Social Media background picker. Many PhotoGallery rows store a <c>sportmyndir.is</c> URL, which
 /// sends no Access-Control-Allow-Origin, so loading it directly with <c>img.crossOrigin='anonymous'</c>
 /// (required so the picker's canvas isn't tainted) fails. Fetching it server-side and re-serving it
