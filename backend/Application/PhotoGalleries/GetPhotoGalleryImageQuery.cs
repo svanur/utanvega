@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Utanvega.Backend.Application.Caching;
@@ -70,6 +72,15 @@ public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryI
         // this to 404, the latter to 502, so the two must stay distinguishable.
         if (url == null) return null;
 
+        // #2064 (SSRF): PhotoGallery.Url is unrestricted free text (Core/Entities/PhotoGallery.cs)
+        // entered by an admin, and this handler fetches it server-side on behalf of any
+        // unauthenticated caller who merely knows a valid gallery id. Without this check a
+        // malicious Url could make the server itself issue requests to internal services, the
+        // loopback interface, or a cloud metadata endpoint. Thrown as InvalidOperationException —
+        // the same type the handler already uses for other fetch-abort cases — so the endpoint's
+        // existing catch block (Program.cs) maps this to the same 502, not a new status code.
+        await EnsureUrlIsFetchSafeAsync(url, request.Id, cancellationToken);
+
         var client = _httpClientFactory.CreateClient("PhotoGalleryImage");
 
         // #2063: a linked CancellationTokenSource lets a genuine upstream timeout (the
@@ -127,5 +138,74 @@ public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryI
             // so the endpoint can log-and-502 this case without conflating it with a client abort.
             throw new UpstreamImageTimeoutException(request.Id, client.Timeout);
         }
+    }
+
+    /// <summary>
+    /// #2064: rejects a <see cref="PhotoGallery.Url"/> before it's ever handed to <c>HttpClient</c> —
+    /// first on scheme (only http/https are a legitimate image fetch), then on the DNS-resolved
+    /// address (rejecting loopback, RFC 1918 private, link-local, and cloud-metadata ranges). The
+    /// scheme check alone isn't enough: an attacker-controlled DNS name using http/https can still
+    /// resolve to an internal address, so the resolved address itself must also be checked.
+    /// </summary>
+    private static async Task EnsureUrlIsFetchSafeAsync(string url, Guid photoGalleryId, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                $"PhotoGallery {photoGalleryId} has a Url with a disallowed scheme — only http/https are fetched.");
+        }
+
+        IPAddress[] addresses;
+        try
+        {
+            // Resolves even a literal IP host (e.g. "http://169.254.169.254/...") without an actual
+            // DNS round-trip — Dns.GetHostAddressesAsync short-circuits to the parsed address.
+            addresses = await Dns.GetHostAddressesAsync(uri.Host, cancellationToken);
+        }
+        catch (Exception ex) when (ex is SocketException or ArgumentException)
+        {
+            throw new InvalidOperationException(
+                $"PhotoGallery {photoGalleryId}'s Url host could not be resolved.", ex);
+        }
+
+        if (addresses.Any(IsPrivateOrReservedAddress))
+        {
+            throw new InvalidOperationException(
+                $"PhotoGallery {photoGalleryId}'s Url resolves to a private, loopback, link-local, or " +
+                "cloud-metadata address — refusing to fetch it.");
+        }
+    }
+
+    /// <summary>
+    /// True for loopback, RFC 1918 private IPv4, IPv4/IPv6 link-local (which includes the
+    /// 169.254.169.254 cloud-metadata address), and IPv6 unique local addresses (fc00::/7 — the v6
+    /// equivalent of RFC 1918 space).
+    /// </summary>
+    private static bool IsPrivateOrReservedAddress(IPAddress address)
+    {
+        if (IPAddress.IsLoopback(address)) return true;
+
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = address.GetAddressBytes();
+            if (b[0] == 10) return true;                                   // 10.0.0.0/8
+            if (b[0] == 172 && b[1] is >= 16 and <= 31) return true;       // 172.16.0.0/12
+            if (b[0] == 192 && b[1] == 168) return true;                   // 192.168.0.0/16
+            if (b[0] == 169 && b[1] == 254) return true;                   // 169.254.0.0/16 (incl. cloud metadata)
+            return false;
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            if (address.IsIPv6LinkLocal) return true;
+            var b = address.GetAddressBytes();
+            if ((b[0] & 0xfe) == 0xfc) return true;                        // fc00::/7 (unique local)
+            return false;
+        }
+
+        return false;
     }
 }
