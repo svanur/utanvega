@@ -495,9 +495,9 @@ export default function SocialMediaPage() {
                                 </Typography>
                                 <Button
                                     variant="outlined"
-                                    size="small"
                                     startIcon={<ContentCopyIcon />}
                                     onClick={handleCopyCaption}
+                                    sx={{ minHeight: 44 }}
                                 >
                                     Copy
                                 </Button>
