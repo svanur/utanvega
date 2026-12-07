@@ -68,11 +68,32 @@ public class GetPhotoGalleryImageQueryHandlerTests : IDisposable
         return handlerMock;
     }
 
-    private static IHttpClientFactory FakeFactory(HttpMessageHandler handler)
+    private static IHttpClientFactory FakeFactory(HttpMessageHandler handler, TimeSpan? clientTimeout = null)
     {
         var factoryMock = new Mock<IHttpClientFactory>();
-        factoryMock.Setup(f => f.CreateClient("PhotoGalleryImage")).Returns(new HttpClient(handler));
+        var client = new HttpClient(handler);
+        if (clientTimeout.HasValue) client.Timeout = clientTimeout.Value;
+        factoryMock.Setup(f => f.CreateClient("PhotoGalleryImage")).Returns(client);
         return factoryMock.Object;
+    }
+
+    /// <summary>
+    /// A handler that never completes on its own — only cancellation of the token it's handed
+    /// (by either side, depending on the test) ends it. Shared by the two #2063 tests below, which
+    /// differ only in *which* token fires first.
+    /// </summary>
+    private static Mock<HttpMessageHandler> MockHandlerHangingForever()
+    {
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns<HttpRequestMessage, CancellationToken>(async (_, ct) =>
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+                throw new InvalidOperationException("Unreachable — Task.Delay(Infinite, ct) only returns via cancellation.");
+            });
+        return handlerMock;
     }
 
     [Fact]
@@ -180,6 +201,46 @@ public class GetPhotoGalleryImageQueryHandlerTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => handler.Handle(new GetPhotoGalleryImageQuery(id), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task UpstreamClientTimeoutFires_WithoutCallerCancelling_ThrowsUpstreamImageTimeoutException()
+    {
+        // #2063: the upstream host never responds. With a long-lived caller token, only the
+        // "PhotoGalleryImage" client's own short Timeout can end this — proving that case is
+        // reported as the distinct UpstreamImageTimeoutException, not a plain cancellation.
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerHangingForever();
+
+        using var ctx = _factory.CreateContext();
+        var handler = new GetPhotoGalleryImageQueryHandler(
+            ctx, FakeFactory(handlerMock.Object, clientTimeout: TimeSpan.FromMilliseconds(50)));
+
+        var ex = await Assert.ThrowsAsync<UpstreamImageTimeoutException>(
+            () => handler.Handle(new GetPhotoGalleryImageQuery(id), CancellationToken.None));
+
+        Assert.Contains(id.ToString(), ex.Message);
+    }
+
+    [Fact]
+    public async Task CallerCancels_ThrowsPlainCancellation_NotUpstreamImageTimeoutException()
+    {
+        // #2063: the caller's own token fires well before the "PhotoGalleryImage" client's
+        // (deliberately generous, here) Timeout ever could — proving a client abort surfaces as
+        // a plain TaskCanceledException, distinguishable from the test above's
+        // UpstreamImageTimeoutException.
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerHangingForever();
+
+        using var ctx = _factory.CreateContext();
+        var handler = new GetPhotoGalleryImageQueryHandler(
+            ctx, FakeFactory(handlerMock.Object, clientTimeout: TimeSpan.FromSeconds(30)));
+
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(20));
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => handler.Handle(new GetPhotoGalleryImageQuery(id), cts.Token));
     }
 
     [Fact]

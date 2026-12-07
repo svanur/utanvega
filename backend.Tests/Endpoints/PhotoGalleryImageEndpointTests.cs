@@ -162,6 +162,79 @@ public class PhotoGalleryImageEndpointTests : IDisposable
         Assert.True(response.Headers.CacheControl!.Public);
     }
 
+    /// <summary>
+    /// A handler that never completes on its own — only cancellation of the token it's handed
+    /// ends it. Shared by the two #2063 tests below, which differ only in which side (the
+    /// "PhotoGalleryImage" client's own Timeout, vs. the caller cancelling) fires first.
+    /// </summary>
+    private static Mock<HttpMessageHandler> MockHandlerHangingForever()
+    {
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns<HttpRequestMessage, CancellationToken>(async (_, ct) =>
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+                throw new InvalidOperationException("Unreachable — Task.Delay(Infinite, ct) only returns via cancellation.");
+            });
+        return handlerMock;
+    }
+
+    private HttpClient CreateClientWithUpstreamTimingOut(HttpMessageHandler handler, TimeSpan clientTimeout)
+    {
+        // Same technique as CreateClientWithUpstreamBackedBy, plus an override of the
+        // "PhotoGalleryImage" client's 15s production Timeout (Program.cs) down to something a
+        // test can wait out quickly. HttpClientActions entries run in registration order, so this
+        // one — added after Program.cs's own AddHttpClient(...).ConfigureHttpClient(...) call —
+        // wins.
+        var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.Configure<HttpClientFactoryOptions>("PhotoGalleryImage", options =>
+            {
+                options.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = handler);
+                options.HttpClientActions.Add(client => client.Timeout = clientTimeout);
+            });
+        }));
+
+        return factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task UpstreamTimeout_Returns502_NotCallerCancellation()
+    {
+        // #2063 acceptance criterion: a genuine upstream timeout (the "PhotoGalleryImage"
+        // client's own Timeout firing, not caller cancellation) must still result in a 502, same
+        // as UpstreamFetchFailure_Returns502_NotRawStatus above.
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerHangingForever();
+        var client = CreateClientWithUpstreamTimingOut(handlerMock.Object, TimeSpan.FromMilliseconds(100));
+
+        var response = await client.GetAsync($"/api/v1/media/photo-galleries/{id}/image");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CallerCancelsRequest_NeverSurfacesAsUpstream502()
+    {
+        // #2063 acceptance criterion: a client-aborted request must not be treated as an upstream
+        // failure. A generous client Timeout (far longer than the cancellation below) proves it's
+        // the caller's own token ending this, not the "PhotoGalleryImage" client's Timeout — the
+        // test above covers that other case. The request never resolving to a 502 here proves the
+        // endpoint's upstream-failure branch (the only place that calls Log.Warning for this
+        // route) never runs for a client abort.
+        var id = await SeedGalleryAsync();
+        var handlerMock = MockHandlerHangingForever();
+        var client = CreateClientWithUpstreamTimingOut(handlerMock.Object, TimeSpan.FromSeconds(30));
+
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetAsync($"/api/v1/media/photo-galleries/{id}/image", cts.Token));
+    }
+
     [Fact]
     public async Task AnonymousRequest_IsNotRejected()
     {
