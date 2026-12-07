@@ -2249,7 +2249,10 @@ app.MapGet("/api/v1/media/photo-galleries/{id:guid}/image", async (Guid id, IMed
 {
     try
     {
-        var result = await mediator.Send(new GetPhotoGalleryImageQuery(id));
+        // #2063: passing httpContext.RequestAborted through lets the handler's linked
+        // CancellationTokenSource tell a client-initiated abort apart from the "PhotoGalleryImage"
+        // client's own Timeout firing — both the catch clauses below depend on this.
+        var result = await mediator.Send(new GetPhotoGalleryImageQuery(id), httpContext.RequestAborted);
         if (result == null) return Results.NotFound();
 
         // Mirrors the query's own CacheDuration (24h) so a browser/CDN cache agrees with the
@@ -2258,15 +2261,31 @@ app.MapGet("/api/v1/media/photo-galleries/{id:guid}/image", async (Guid id, IMed
 
         return Results.Bytes(result.Content, result.ContentType);
     }
-    catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+    catch (UpstreamImageTimeoutException ex)
+    {
+        // #2063: the "PhotoGalleryImage" client's own configured Timeout fired waiting on the
+        // upstream host — a genuine upstream failure, handled the same way as the branch below.
+        Log.Warning(ex, "PhotoGallery image proxy timed out waiting on the upstream host for {Id}", id);
+        return Results.Problem(detail: "Failed to fetch the upstream image.", statusCode: StatusCodes.Status502BadGateway);
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
     {
         // The row exists but the upstream fetch itself failed — bad status or oversized response
-        // (InvalidOperationException, thrown by the handler), a network-level failure
-        // (HttpRequestException), or the "PhotoGalleryImage" client's configured timeout expiring
-        // (TaskCanceledException). All distinct from the 404 above, which means the row itself
-        // doesn't exist.
+        // (InvalidOperationException, thrown by the handler), or a network-level failure
+        // (HttpRequestException). Distinct from the 404 above (row doesn't exist), the
+        // UpstreamImageTimeoutException branch above, and the client-abort branch below.
         Log.Warning(ex, "PhotoGallery image proxy failed for {Id}", id);
         return Results.Problem(detail: "Failed to fetch the upstream image.", statusCode: StatusCodes.Status502BadGateway);
+    }
+    catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+    {
+        // #2063: the caller aborted the request (e.g. the admin closed the tab, or the Social
+        // Media picker re-rendered and dropped this <img> load) before the upstream fetch
+        // finished. Not an upstream failure, so unlike the branches above this must not be
+        // logged as one — the client is already gone, so the exact status sent here is moot;
+        // 499 (the Nginx "client closed request" convention) just names what happened for
+        // anyone inspecting access logs.
+        return Results.StatusCode(499);
     }
 })
 .WithName("GetPhotoGalleryImage");

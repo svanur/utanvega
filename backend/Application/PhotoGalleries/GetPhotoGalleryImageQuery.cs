@@ -29,6 +29,18 @@ public record GetPhotoGalleryImageQuery(Guid Id) : IRequest<PhotoGalleryImageRes
 
 public record PhotoGalleryImageResult(byte[] Content, string ContentType);
 
+/// <summary>
+/// Thrown when the "PhotoGalleryImage" <see cref="HttpClient"/>'s own configured
+/// <see cref="HttpClient.Timeout"/> expires while fetching or streaming the upstream image — as
+/// opposed to the caller (ultimately <c>HttpContext.RequestAborted</c>) aborting the request, which
+/// instead surfaces as a plain <see cref="OperationCanceledException"/>/<see cref="TaskCanceledException"/>.
+/// Both would otherwise be the same indistinguishable <see cref="TaskCanceledException"/>; the
+/// endpoint (<c>Program.cs</c>) uses this distinct type to log-and-502 only the genuine-timeout
+/// case, never a client-initiated abort. See #2063.
+/// </summary>
+public sealed class UpstreamImageTimeoutException(Guid photoGalleryId, TimeSpan timeout)
+    : Exception($"Upstream image fetch for PhotoGallery {photoGalleryId} timed out after {timeout.TotalSeconds}s.");
+
 public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryImageQuery, PhotoGalleryImageResult?>
 {
     // Bounds the server-initiated fetch of a third-party URL — this is a proxy for arbitrary
@@ -60,41 +72,60 @@ public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryI
 
         var client = _httpClientFactory.CreateClient("PhotoGalleryImage");
 
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException(
-                $"Upstream image fetch for PhotoGallery {request.Id} failed with status {(int)response.StatusCode}.");
-        }
+        // #2063: a linked CancellationTokenSource lets a genuine upstream timeout (the
+        // "PhotoGalleryImage" client's own configured Timeout firing) be told apart from the
+        // caller aborting (cancellationToken itself being cancelled) — both would otherwise
+        // surface as the same TaskCanceledException. CancelAfter mirrors the client's own
+        // Timeout rather than a second hardcoded duration, so the two can't drift apart.
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(client.Timeout);
+        var upstreamToken = timeoutCts.Token;
 
-        var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
-
-        // Content-Length (if the upstream even sends one) is advisory only — a malicious or
-        // misconfigured host could omit it or lie, so the real enforcement is the read-loop cap
-        // below, not this early-out. This just avoids starting the read at all for the obvious case.
-        var declaredLength = response.Content.Headers.ContentLength;
-        if (declaredLength is > MaxContentBytes)
+        try
         {
-            throw new InvalidOperationException(
-                $"Upstream image for PhotoGallery {request.Id} declared {declaredLength} bytes, exceeding the {MaxContentBytes} byte limit.");
-        }
-
-        await using var upstreamStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        long totalRead = 0;
-        int bytesRead;
-        while ((bytesRead = await upstreamStream.ReadAsync(chunk, cancellationToken)) > 0)
-        {
-            totalRead += bytesRead;
-            if (totalRead > MaxContentBytes)
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, upstreamToken);
+            if (!response.IsSuccessStatusCode)
             {
                 throw new InvalidOperationException(
-                    $"Upstream image for PhotoGallery {request.Id} exceeded the {MaxContentBytes} byte limit while streaming.");
+                    $"Upstream image fetch for PhotoGallery {request.Id} failed with status {(int)response.StatusCode}.");
             }
-            await buffer.WriteAsync(chunk.AsMemory(0, bytesRead), cancellationToken);
-        }
 
-        return new PhotoGalleryImageResult(buffer.ToArray(), contentType);
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+
+            // Content-Length (if the upstream even sends one) is advisory only — a malicious or
+            // misconfigured host could omit it or lie, so the real enforcement is the read-loop cap
+            // below, not this early-out. This just avoids starting the read at all for the obvious case.
+            var declaredLength = response.Content.Headers.ContentLength;
+            if (declaredLength is > MaxContentBytes)
+            {
+                throw new InvalidOperationException(
+                    $"Upstream image for PhotoGallery {request.Id} declared {declaredLength} bytes, exceeding the {MaxContentBytes} byte limit.");
+            }
+
+            await using var upstreamStream = await response.Content.ReadAsStreamAsync(upstreamToken);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[81920];
+            long totalRead = 0;
+            int bytesRead;
+            while ((bytesRead = await upstreamStream.ReadAsync(chunk, upstreamToken)) > 0)
+            {
+                totalRead += bytesRead;
+                if (totalRead > MaxContentBytes)
+                {
+                    throw new InvalidOperationException(
+                        $"Upstream image for PhotoGallery {request.Id} exceeded the {MaxContentBytes} byte limit while streaming.");
+                }
+                await buffer.WriteAsync(chunk.AsMemory(0, bytesRead), upstreamToken);
+            }
+
+            return new PhotoGalleryImageResult(buffer.ToArray(), contentType);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // timeoutCts fired on its own CancelAfter deadline, not because the caller cancelled
+            // — i.e. the upstream host itself was too slow. Reported as a distinct exception type
+            // so the endpoint can log-and-502 this case without conflating it with a client abort.
+            throw new UpstreamImageTimeoutException(request.Id, client.Timeout);
+        }
     }
 }
