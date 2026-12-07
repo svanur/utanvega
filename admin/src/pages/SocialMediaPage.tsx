@@ -262,6 +262,10 @@ export default function SocialMediaPage() {
     // <img>, unaffected by crossOrigin) still rendered it fine. This surfaces that failure.
     const [backgroundLoadError, setBackgroundLoadError] = useState(false);
     const [snackbar, setSnackbar] = useState('');
+    // Defaults to 'success' since every pre-existing snackbar message ("Image saved!", "Caption
+    // copied!") is a success toast — only the clipboard-write rejection path (below) ever sets
+    // this to 'error'.
+    const [snackbarSeverity, setSnackbarSeverity] = useState<'success' | 'error'>('success');
 
     const { events, loading: eventsLoading } = useEvents();
     const { galleries, loading: galleriesLoading } = usePhotoGalleriesList();
@@ -347,13 +351,24 @@ export default function SocialMediaPage() {
             a.download = `${filenamePrefix}-${month.format('YYYY-MM')}.png`;
             a.click();
             URL.revokeObjectURL(url);
+            setSnackbarSeverity('success');
             setSnackbar('Image saved!');
         }, 'image/png');
     }, [filenamePrefix, month]);
 
+    // #2067: writeText used to be fired-and-forgotten, so a rejected write (clipboard permission
+    // denied, insecure context, etc.) still showed the success toast. Awaiting it lets the
+    // rejection branch show a distinct error toast instead of a false "Caption copied!".
     const handleCopyCaption = useCallback(() => {
-        void navigator.clipboard.writeText(caption);
-        setSnackbar('Caption copied!');
+        navigator.clipboard.writeText(caption)
+            .then(() => {
+                setSnackbarSeverity('success');
+                setSnackbar('Caption copied!');
+            })
+            .catch(() => {
+                setSnackbarSeverity('error');
+                setSnackbar('Could not copy caption to clipboard.');
+            });
     }, [caption]);
 
     return (
@@ -498,7 +513,7 @@ export default function SocialMediaPage() {
                 onClose={() => setSnackbar('')}
                 anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
             >
-                <Alert onClose={() => setSnackbar('')} severity="success" sx={{ width: '100%' }}>
+                <Alert onClose={() => setSnackbar('')} severity={snackbarSeverity} sx={{ width: '100%' }}>
                     {snackbar}
                 </Alert>
             </Snackbar>
