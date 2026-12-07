@@ -51,6 +51,12 @@ public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryI
     // anything resembling a DoS vector.
     private const long MaxContentBytes = 15 * 1024 * 1024;
 
+    // #2064: caps the hand-rolled redirect-following loop below (the "PhotoGalleryImage" client has
+    // AllowAutoRedirect=false) — bounds how many hops a malicious or misconfigured upstream can
+    // force before this is treated as a fetch failure, mirroring why browsers/HttpClient itself
+    // cap auto-redirects rather than following forever.
+    private const int MaxRedirectHops = 5;
+
     private readonly UtanvegaDbContext _context;
     private readonly IHttpClientFactory _httpClientFactory;
 
@@ -94,42 +100,76 @@ public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryI
 
         try
         {
-            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, upstreamToken);
-            if (!response.IsSuccessStatusCode)
+            // #2064: the "PhotoGalleryImage" client has AllowAutoRedirect=false (Program.cs) —
+            // redirects are followed by hand, one hop at a time, so each hop's target goes through
+            // the same EnsureUrlIsFetchSafeAsync check as the original Url before it's ever fetched.
+            // Without this, the scheme/host check above would be a no-op: an attacker-controlled
+            // upstream could pass it on the first request, then 302 straight to a private or
+            // cloud-metadata address, and the framework's default auto-redirect would follow it
+            // without this handler ever seeing — let alone validating — the real target.
+            var currentUrl = url;
+            HttpResponseMessage response;
+            for (var hop = 0; ; hop++)
             {
-                throw new InvalidOperationException(
-                    $"Upstream image fetch for PhotoGallery {request.Id} failed with status {(int)response.StatusCode}.");
+                response = await client.GetAsync(currentUrl, HttpCompletionOption.ResponseHeadersRead, upstreamToken);
+                if (!IsRedirectStatusCode(response.StatusCode)) break;
+
+                using (response)
+                {
+                    if (hop >= MaxRedirectHops)
+                    {
+                        throw new InvalidOperationException(
+                            $"Upstream image fetch for PhotoGallery {request.Id} exceeded {MaxRedirectHops} redirects.");
+                    }
+
+                    var location = response.Headers.Location ?? throw new InvalidOperationException(
+                        $"Upstream image fetch for PhotoGallery {request.Id} redirected " +
+                        $"({(int)response.StatusCode}) without a Location header.");
+
+                    currentUrl = new Uri(new Uri(currentUrl), location).ToString();
+                }
+
+                await EnsureUrlIsFetchSafeAsync(currentUrl, request.Id, upstreamToken);
             }
 
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
-
-            // Content-Length (if the upstream even sends one) is advisory only — a malicious or
-            // misconfigured host could omit it or lie, so the real enforcement is the read-loop cap
-            // below, not this early-out. This just avoids starting the read at all for the obvious case.
-            var declaredLength = response.Content.Headers.ContentLength;
-            if (declaredLength is > MaxContentBytes)
+            using (response)
             {
-                throw new InvalidOperationException(
-                    $"Upstream image for PhotoGallery {request.Id} declared {declaredLength} bytes, exceeding the {MaxContentBytes} byte limit.");
-            }
-
-            await using var upstreamStream = await response.Content.ReadAsStreamAsync(upstreamToken);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[81920];
-            long totalRead = 0;
-            int bytesRead;
-            while ((bytesRead = await upstreamStream.ReadAsync(chunk, upstreamToken)) > 0)
-            {
-                totalRead += bytesRead;
-                if (totalRead > MaxContentBytes)
+                if (!response.IsSuccessStatusCode)
                 {
                     throw new InvalidOperationException(
-                        $"Upstream image for PhotoGallery {request.Id} exceeded the {MaxContentBytes} byte limit while streaming.");
+                        $"Upstream image fetch for PhotoGallery {request.Id} failed with status {(int)response.StatusCode}.");
                 }
-                await buffer.WriteAsync(chunk.AsMemory(0, bytesRead), upstreamToken);
-            }
 
-            return new PhotoGalleryImageResult(buffer.ToArray(), contentType);
+                var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+
+                // Content-Length (if the upstream even sends one) is advisory only — a malicious or
+                // misconfigured host could omit it or lie, so the real enforcement is the read-loop cap
+                // below, not this early-out. This just avoids starting the read at all for the obvious case.
+                var declaredLength = response.Content.Headers.ContentLength;
+                if (declaredLength is > MaxContentBytes)
+                {
+                    throw new InvalidOperationException(
+                        $"Upstream image for PhotoGallery {request.Id} declared {declaredLength} bytes, exceeding the {MaxContentBytes} byte limit.");
+                }
+
+                await using var upstreamStream = await response.Content.ReadAsStreamAsync(upstreamToken);
+                using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                long totalRead = 0;
+                int bytesRead;
+                while ((bytesRead = await upstreamStream.ReadAsync(chunk, upstreamToken)) > 0)
+                {
+                    totalRead += bytesRead;
+                    if (totalRead > MaxContentBytes)
+                    {
+                        throw new InvalidOperationException(
+                            $"Upstream image for PhotoGallery {request.Id} exceeded the {MaxContentBytes} byte limit while streaming.");
+                    }
+                    await buffer.WriteAsync(chunk.AsMemory(0, bytesRead), upstreamToken);
+                }
+
+                return new PhotoGalleryImageResult(buffer.ToArray(), contentType);
+            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -176,6 +216,19 @@ public class GetPhotoGalleryImageQueryHandler : IRequestHandler<GetPhotoGalleryI
                 "cloud-metadata address — refusing to fetch it.");
         }
     }
+
+    /// <summary>
+    /// #2064: the redirect statuses the hand-rolled loop in <see cref="Handle"/> follows itself
+    /// (the "PhotoGalleryImage" client has AllowAutoRedirect=false) — the standard HTTP redirect
+    /// codes that carry a Location header, deliberately excluding 300 Multiple Choices, which
+    /// doesn't.
+    /// </summary>
+    private static bool IsRedirectStatusCode(HttpStatusCode statusCode) => statusCode is
+        HttpStatusCode.MovedPermanently or
+        HttpStatusCode.Found or
+        HttpStatusCode.SeeOther or
+        HttpStatusCode.TemporaryRedirect or
+        HttpStatusCode.PermanentRedirect;
 
     /// <summary>
     /// True for loopback, RFC 1918 private IPv4, IPv4/IPv6 link-local (which includes the

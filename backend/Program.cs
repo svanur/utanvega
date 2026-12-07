@@ -338,7 +338,14 @@ builder.Services.AddHttpClient("MailerLite")
 // (e.g. sportmyndir.is) — a bounded timeout so a slow/unreachable upstream can't hang the request
 // indefinitely. The response-size bound itself lives in the handler's read loop, not here.
 builder.Services.AddHttpClient("PhotoGalleryImage")
-    .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(15));
+    .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(15))
+    // #2064: AllowAutoRedirect=false — GetPhotoGalleryImageQueryHandler follows redirects itself,
+    // one hop at a time, re-validating each hop's target against the scheme/private-IP SSRF check
+    // before fetching it. Left at the HttpClient default (true), an attacker-controlled upstream
+    // could pass that check on the first request, then 302 straight to a private or
+    // cloud-metadata address, and the framework would follow it before the handler ever saw —
+    // let alone validated — the real target.
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<Utanvega.Backend.Infrastructure.Translation.DeepLTranslatorProvider>();
 builder.Services.AddSingleton<Utanvega.Backend.Infrastructure.Newsletter.MailerLiteClientProvider>();

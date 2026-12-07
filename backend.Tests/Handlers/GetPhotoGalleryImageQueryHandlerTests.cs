@@ -294,6 +294,39 @@ public class GetPhotoGalleryImageQueryHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task RedirectToPrivateAddress_Throws_WithoutFollowingTheRedirect()
+    {
+        // #2064 (SSRF, review round 1): AllowAutoRedirect=false on the "PhotoGalleryImage" client
+        // (Program.cs) means the handler follows redirects itself, re-validating each hop's target
+        // the same as the original Url before fetching it. Proving that here only needs the mocked
+        // SendAsync to return one 3xx + Location response, since Moq's mock replaces the whole
+        // HttpClientHandler layer — nothing here would ever auto-follow a redirect regardless of
+        // AllowAutoRedirect, so the assertion that matters is that the *handler's own* loop stops
+        // (never calls SendAsync a second time) once it sees the Location target is private.
+        var id = await SeedGalleryAsync();
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("http://169.254.169.254/latest/meta-data");
+                return response;
+            });
+
+        using var ctx = _factory.CreateContext();
+        var handler = new GetPhotoGalleryImageQueryHandler(ctx, FakeFactory(handlerMock.Object));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => handler.Handle(new GetPhotoGalleryImageQuery(id), CancellationToken.None));
+
+        // Proves the handler never chased the redirect into a second request — the rejection
+        // happened against the Location header's target before any further fetch.
+        handlerMock.Protected().Verify("SendAsync", Times.Once(), ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>());
+    }
+
+    [Fact]
     public void Query_CacheKey_IsScopedById()
     {
         var idA = Guid.NewGuid();
