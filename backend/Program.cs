@@ -89,6 +89,7 @@ using Utanvega.Backend.Application.Advent;
 using Utanvega.Backend.Application.Advent.Commands;
 using Utanvega.Backend.Application.Advent.Queries;
 using Utanvega.Backend.Infrastructure.Email;
+using Utanvega.Backend.Infrastructure.Storage;
 using MediatR;
 using FluentValidation;
 using Microsoft.Extensions.Caching.Memory;
@@ -494,6 +495,19 @@ builder.Services.AddHttpClient<IEmailService, ResendEmailService>((sp, client) =
     client.DefaultRequestHeaders.Authorization =
         new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 });
+
+// #2070: Supabase Storage-backed re-hosting of PhotoGallery.Url at save time. Distinct secrets from
+// SUPABASE_URL/SUPABASE_JWT_SECRET above — those are auth-only. See SupabasePhotoStorage's doc
+// comment for the exact config keys (SupabaseStorage:Url / :ServiceRoleKey / :Bucket).
+builder.Services.AddHttpClient<IPhotoStorage, SupabasePhotoStorage>((sp, client) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var serviceRoleKey = config["SupabaseStorage:ServiceRoleKey"] ?? "";
+    client.DefaultRequestHeaders.Add("apikey", serviceRoleKey);
+    client.DefaultRequestHeaders.Authorization =
+        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", serviceRoleKey);
+});
+builder.Services.AddScoped<IPhotoGalleryUrlRehostService, PhotoGalleryUrlRehostService>();
 
 var tipRecipient = builder.Configuration["Resend:TipRecipient"];
 if (string.IsNullOrEmpty(tipRecipient))
