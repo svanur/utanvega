@@ -89,7 +89,6 @@ using Utanvega.Backend.Application.Advent;
 using Utanvega.Backend.Application.Advent.Commands;
 using Utanvega.Backend.Application.Advent.Queries;
 using Utanvega.Backend.Infrastructure.Email;
-using Utanvega.Backend.Infrastructure.Storage;
 using MediatR;
 using FluentValidation;
 using Microsoft.Extensions.Caching.Memory;
@@ -335,18 +334,6 @@ builder.Services.AddHttpClient("OpenMeteo");
 // MailerLite's typical response time; if that TTL ever changes, this Timeout must stay below it.
 builder.Services.AddHttpClient("MailerLite")
     .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(20));
-// #2060: backs GetPhotoGalleryImageQuery's server-side proxy fetch of a third-party photo host
-// (e.g. sportmyndir.is) — a bounded timeout so a slow/unreachable upstream can't hang the request
-// indefinitely. The response-size bound itself lives in the handler's read loop, not here.
-builder.Services.AddHttpClient("PhotoGalleryImage")
-    .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(15))
-    // #2064: AllowAutoRedirect=false — GetPhotoGalleryImageQueryHandler follows redirects itself,
-    // one hop at a time, re-validating each hop's target against the scheme/private-IP SSRF check
-    // before fetching it. Left at the HttpClient default (true), an attacker-controlled upstream
-    // could pass that check on the first request, then 302 straight to a private or
-    // cloud-metadata address, and the framework would follow it before the handler ever saw —
-    // let alone validated — the real target.
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<Utanvega.Backend.Infrastructure.Translation.DeepLTranslatorProvider>();
 builder.Services.AddSingleton<Utanvega.Backend.Infrastructure.Newsletter.MailerLiteClientProvider>();
@@ -495,19 +482,6 @@ builder.Services.AddHttpClient<IEmailService, ResendEmailService>((sp, client) =
     client.DefaultRequestHeaders.Authorization =
         new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 });
-
-// #2070: Supabase Storage-backed re-hosting of PhotoGallery.Url at save time. Distinct secrets from
-// SUPABASE_URL/SUPABASE_JWT_SECRET above — those are auth-only. See SupabasePhotoStorage's doc
-// comment for the exact config keys (SupabaseStorage:Url / :ServiceRoleKey / :Bucket).
-builder.Services.AddHttpClient<IPhotoStorage, SupabasePhotoStorage>((sp, client) =>
-{
-    var config = sp.GetRequiredService<IConfiguration>();
-    var serviceRoleKey = config["SupabaseStorage:ServiceRoleKey"] ?? "";
-    client.DefaultRequestHeaders.Add("apikey", serviceRoleKey);
-    client.DefaultRequestHeaders.Authorization =
-        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", serviceRoleKey);
-});
-builder.Services.AddScoped<IPhotoGalleryUrlRehostService, PhotoGalleryUrlRehostService>();
 
 var tipRecipient = builder.Configuration["Resend:TipRecipient"];
 if (string.IsNullOrEmpty(tipRecipient))
@@ -2213,16 +2187,6 @@ app.MapGet("/api/v1/admin/editions/{editionId:guid}/photo-galleries", [Authorize
 })
 .WithName("GetAdminPhotoGalleriesByEdition");
 
-// Edition-agnostic, paged listing across all PhotoGallery rows — backs the Social Media
-// background picker (#1990), which needs a library to browse rather than one edition's photos.
-app.MapGet("/api/v1/admin/photo-galleries", [Authorize(Policy = "AdminOnly")] async (
-    IMediator mediator, int page = 1, int pageSize = 100) =>
-{
-    var result = await mediator.Send(new GetPhotoGalleriesPagedQuery(page, pageSize));
-    return Results.Ok(result);
-})
-.WithName("GetAdminPhotoGalleriesPaged");
-
 app.MapPost("/api/v1/admin/editions/{editionId:guid}/photo-galleries", [Authorize(Policy = "AdminOnly")] async (Guid editionId, CreatePhotoGalleryCommand command, IMediator mediator, HttpContext httpContext) =>
 {
     if (editionId != command.EventEditionId) return Results.BadRequest("EventEditionId mismatch");
@@ -2252,64 +2216,6 @@ app.MapDelete("/api/v1/admin/photo-galleries/{id:guid}", [Authorize(Policy = "Ad
     return success ? Results.NoContent() : Results.NotFound();
 })
 .WithName("DeletePhotoGallery");
-
-// #2060/#2062: deliberately unauthenticated — this backs an <img crossOrigin="anonymous" src=...>
-// on the admin Social Media background picker, and a browser <img> tag cannot attach an
-// Authorization header. The picker's plain thumbnail already hotlinks the same sportmyndir.is URL
-// unauthenticated, so this proxy doesn't expose anything that wasn't already reachable; it's
-// id-scoped only (no raw URL ever accepted) so it can't become an open fetch-any-URL proxy. The
-// existing global app.UseCors("Frontend") policy already attaches Access-Control-Allow-Origin for
-// the admin origin.
-//
-// Deliberately NOT under /api/v1/admin/ (unlike every other PhotoGallery route above) precisely
-// because every admin-prefixed route elsewhere carries [Authorize(Policy = "AdminOnly")] — leaving
-// this one admin-prefixed but unauthenticated would read as a missed [Authorize], not a design
-// choice, to anyone scanning for that convention. The /api/v1/media/ prefix signals "public asset
-// proxy" instead.
-app.MapGet("/api/v1/media/photo-galleries/{id:guid}/image", async (Guid id, IMediator mediator, HttpContext httpContext) =>
-{
-    try
-    {
-        // #2063: passing httpContext.RequestAborted through lets the handler's linked
-        // CancellationTokenSource tell a client-initiated abort apart from the "PhotoGalleryImage"
-        // client's own Timeout firing — both the catch clauses below depend on this.
-        var result = await mediator.Send(new GetPhotoGalleryImageQuery(id), httpContext.RequestAborted);
-        if (result == null) return Results.NotFound();
-
-        // Mirrors the query's own CacheDuration (24h) so a browser/CDN cache agrees with the
-        // server-side IMemoryCache entry instead of re-validating every load.
-        httpContext.Response.Headers.CacheControl = "public, max-age=86400";
-
-        return Results.Bytes(result.Content, result.ContentType);
-    }
-    catch (UpstreamImageTimeoutException ex)
-    {
-        // #2063: the "PhotoGalleryImage" client's own configured Timeout fired waiting on the
-        // upstream host — a genuine upstream failure, handled the same way as the branch below.
-        Log.Warning(ex, "PhotoGallery image proxy timed out waiting on the upstream host for {Id}", id);
-        return Results.Problem(detail: "Failed to fetch the upstream image.", statusCode: StatusCodes.Status502BadGateway);
-    }
-    catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
-    {
-        // The row exists but the upstream fetch itself failed — bad status or oversized response
-        // (InvalidOperationException, thrown by the handler), or a network-level failure
-        // (HttpRequestException). Distinct from the 404 above (row doesn't exist), the
-        // UpstreamImageTimeoutException branch above, and the client-abort branch below.
-        Log.Warning(ex, "PhotoGallery image proxy failed for {Id}", id);
-        return Results.Problem(detail: "Failed to fetch the upstream image.", statusCode: StatusCodes.Status502BadGateway);
-    }
-    catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
-    {
-        // #2063: the caller aborted the request (e.g. the admin closed the tab, or the Social
-        // Media picker re-rendered and dropped this <img> load) before the upstream fetch
-        // finished. Not an upstream failure, so unlike the branches above this must not be
-        // logged as one — the client is already gone, so the exact status sent here is moot;
-        // 499 (the Nginx "client closed request" convention) just names what happened for
-        // anyone inspecting access logs.
-        return Results.StatusCode(499);
-    }
-})
-.WithName("GetPhotoGalleryImage");
 
 // Admin Edition CRUD
 app.MapPost("/api/v1/admin/events/{eventId:guid}/editions", [Authorize(Policy = "AdminOnly")] async (Guid eventId, CreateEditionCommand command, IMediator mediator) =>

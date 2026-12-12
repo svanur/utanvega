@@ -8,7 +8,7 @@ import { drawBackground, drawRoundRect, getActivityTheme, wrapText } from './car
 
 const CARD_WIDTH = 1080;
 const CARD_HEIGHT = 1080;
-// Same fixed text brand mark as SocialMediaPage.tsx — admin has no per-host brand detection.
+// Fixed text brand mark — admin has no per-host brand detection.
 const BRAND_TEXT = 'hlaupadagskra.is';
 
 // Standard WCAG-ish relative luminance check — picks black or white badge text so a tag's own
@@ -127,7 +127,7 @@ export function drawEventCard(
     }
 
     // Over a photo the overlay is always dark, so text colors are fixed white/light-grey rather
-    // than following the (light-only) activity theme's palette — same rule as SocialMediaPage.
+    // than following the (light-only) activity theme's palette.
     const textColor = backgroundImage ? '#ffffff' : theme.textColor;
     const subtextColor = backgroundImage ? '#e5e7eb' : theme.subtextColor;
     const accent = backgroundImage ? '#f59e0b' : theme.accent;

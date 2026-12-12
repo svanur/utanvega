@@ -733,8 +733,8 @@ function EventFormCardInner({ event, linkedTrails = [], onClose, onSaved, onNoti
       <Divider sx={{ my: 2 }} />
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <SectionLabel><TagIcon sx={{ fontSize: 18, mr: 0.5, verticalAlign: 'text-bottom' }} />Tags</SectionLabel>
-        {/* #1991: single-event sibling to SocialMediaPage.tsx's month-roundup card — opens a
-            dialog that draws this event's own name/date/location/tags as a 1080x1080 PNG. */}
+        {/* #1991: opens a dialog that draws this event's own name/date/location/tags as a
+            1080x1080 PNG. */}
         <Button size="small" variant="outlined" startIcon={<ShareIcon fontSize="small" />} onClick={() => setShowSocialCard(true)} sx={{ minHeight: 44 }}>
           Generate social card
         </Button>

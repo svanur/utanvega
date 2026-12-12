@@ -12,22 +12,9 @@ public class PhotoGalleryHandlerTests : IDisposable
     private readonly TestDbContextFactory _factory;
     private readonly ICacheInvalidator _cacheInvalidator = new Mock<ICacheInvalidator>().Object;
 
-    // #2070: a passthrough double for every test in this file that isn't specifically exercising
-    // re-host behaviour (those live in PhotoGalleryUrlRehostServiceTests /
-    // PhotoGalleryRehostOnSaveTests instead) — returns whatever Url it's given unchanged, so this
-    // file's existing "Url is persisted exactly as passed" assertions keep holding without each one
-    // needing a real network fetch.
-    private readonly IPhotoGalleryUrlRehostService _rehostService;
-
     public PhotoGalleryHandlerTests()
     {
         _factory = new TestDbContextFactory();
-
-        var rehostMock = new Mock<IPhotoGalleryUrlRehostService>();
-        rehostMock
-            .Setup(r => r.RehostAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string url, Guid _, CancellationToken _) => url);
-        _rehostService = rehostMock.Object;
     }
 
     public void Dispose() => _factory.Dispose();
@@ -81,7 +68,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         var edition = await SeedEdition();
 
         using var ctx = _factory.CreateContext();
-        var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+        var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
 
         var id = await handler.Handle(new CreatePhotoGalleryCommand(
             EventEditionId: edition.Id,
@@ -110,7 +97,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         var photographer = await SeedPhotographer();
 
         using var ctx = _factory.CreateContext();
-        var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+        var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
 
         var id = await handler.Handle(new CreatePhotoGalleryCommand(
             EventEditionId: edition.Id,
@@ -135,7 +122,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         const string authenticatedUserId = "supabase-user-123";
 
         using var ctx = _factory.CreateContext();
-        var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+        var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
 
         var id = await handler.Handle(new CreatePhotoGalleryCommand(
             EventEditionId: edition.Id,
@@ -160,7 +147,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         var cacheInvalidator = new Mock<ICacheInvalidator>();
 
         using var ctx = _factory.CreateContext();
-        var handler = new CreatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object, _rehostService);
+        var handler = new CreatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object);
 
         await handler.Handle(new CreatePhotoGalleryCommand(
             EventEditionId: edition.Id,
@@ -184,7 +171,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         // a gallery whose edition doesn't exist — still holds either way.
         var cacheInvalidator = new Mock<ICacheInvalidator>();
         using var ctx = _factory.CreateContext();
-        var handler = new CreatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object, _rehostService);
+        var handler = new CreatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(new CreatePhotoGalleryCommand(
             EventEditionId: Guid.NewGuid(),
@@ -206,7 +193,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         Guid galleryId;
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             galleryId = await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id,
                 Url: "https://photos.example.com/old",
@@ -217,7 +204,7 @@ public class PhotoGalleryHandlerTests : IDisposable
 
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new UpdatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new UpdatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             var success = await handler.Handle(new UpdatePhotoGalleryCommand(
                 Id: galleryId,
                 Url: "https://photos.example.com/new",
@@ -240,7 +227,7 @@ public class PhotoGalleryHandlerTests : IDisposable
     public async Task Update_PhotoGallery_Returns_False_ForUnknownId()
     {
         using var ctx = _factory.CreateContext();
-        var handler = new UpdatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+        var handler = new UpdatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
         var success = await handler.Handle(new UpdatePhotoGalleryCommand(
             Id: Guid.NewGuid(),
             Url: "https://photos.example.com/ghost",
@@ -257,7 +244,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         Guid galleryId;
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             galleryId = await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id,
                 Url: "https://photos.example.com/before-update",
@@ -269,7 +256,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         var cacheInvalidator = new Mock<ICacheInvalidator>();
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new UpdatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object, _rehostService);
+            var handler = new UpdatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object);
             await handler.Handle(new UpdatePhotoGalleryCommand(
                 Id: galleryId,
                 Url: "https://photos.example.com/after-update",
@@ -286,7 +273,7 @@ public class PhotoGalleryHandlerTests : IDisposable
     {
         var cacheInvalidator = new Mock<ICacheInvalidator>();
         using var ctx = _factory.CreateContext();
-        var handler = new UpdatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object, _rehostService);
+        var handler = new UpdatePhotoGalleryCommandHandler(ctx, cacheInvalidator.Object);
 
         await handler.Handle(new UpdatePhotoGalleryCommand(
             Id: Guid.NewGuid(),
@@ -307,7 +294,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         Guid galleryId;
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             galleryId = await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id,
                 Url: "https://photos.example.com/to-delete",
@@ -343,7 +330,7 @@ public class PhotoGalleryHandlerTests : IDisposable
         Guid galleryId;
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             galleryId = await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id,
                 Url: "https://photos.example.com/before-delete",
@@ -383,7 +370,7 @@ public class PhotoGalleryHandlerTests : IDisposable
 
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id, Url: "https://photos.example.com/third",
                 PhotographerId: null, Title: null, SortOrder: 2
@@ -416,7 +403,7 @@ public class PhotoGalleryHandlerTests : IDisposable
 
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition1.Id, Url: "https://photos.example.com/mine",
                 PhotographerId: null, Title: null
@@ -443,7 +430,7 @@ public class PhotoGalleryHandlerTests : IDisposable
 
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id, Url: "https://photos.example.com/attributed",
                 PhotographerId: photographer.Id, Title: null
@@ -470,7 +457,7 @@ public class PhotoGalleryHandlerTests : IDisposable
 
         using (var ctx = _factory.CreateContext())
         {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
+            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator);
             await handler.Handle(new CreatePhotoGalleryCommand(
                 EventEditionId: edition.Id, Url: "https://photos.example.com/mine",
                 PhotographerId: photographer.Id, Title: null
@@ -557,125 +544,6 @@ public class PhotoGalleryHandlerTests : IDisposable
 
         Assert.NotNull(result);
         Assert.Empty(result);
-    }
-
-    // ─── GetPhotoGalleriesPagedQuery ───
-
-    [Fact]
-    public async Task GetPhotoGalleriesPaged_Returns_AcrossEditions_NewestFirst()
-    {
-        var edition1 = await SeedEdition();
-        var edition2 = await SeedEdition();
-
-        // Explicit CreatedAt values (rather than the command's DateTime.UtcNow default) so
-        // ordering is deterministic and not at the mercy of two inserts landing on the same tick.
-        using (var ctx = _factory.CreateContext())
-        {
-            ctx.PhotoGalleries.Add(new PhotoGallery
-            {
-                EventEditionId = edition1.Id, Url = "https://photos.example.com/older",
-                CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            });
-            ctx.PhotoGalleries.Add(new PhotoGallery
-            {
-                EventEditionId = edition2.Id, Url = "https://photos.example.com/newer",
-                CreatedAt = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc),
-            });
-            await ctx.SaveChangesAsync();
-        }
-
-        using var ctx2 = _factory.CreateContext();
-        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx2);
-        var result = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 25), CancellationToken.None);
-
-        Assert.Equal(2, result.Total);
-        Assert.Equal(2, result.Items.Count);
-        Assert.Equal("https://photos.example.com/newer", result.Items[0].Url);
-    }
-
-    [Fact]
-    public async Task GetPhotoGalleriesPaged_TiedCreatedAt_OrdersDeterministically_AcrossPages()
-    {
-        var edition = await SeedEdition();
-
-        // Three rows sharing an identical CreatedAt (#2052) — with no secondary sort key,
-        // relative order across Skip/Take pages is undefined and a row can appear twice or
-        // be skipped. Explicit Ids let the test assert the exact (CreatedAt DESC, Id DESC) order.
-        var tiedCreatedAt = new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc);
-        var idLow = new Guid("00000000-0000-0000-0000-000000000001");
-        var idMid = new Guid("00000000-0000-0000-0000-000000000002");
-        var idHigh = new Guid("00000000-0000-0000-0000-000000000003");
-        using (var ctx = _factory.CreateContext())
-        {
-            ctx.PhotoGalleries.Add(new PhotoGallery
-            {
-                Id = idLow, EventEditionId = edition.Id, Url = "https://photos.example.com/tied-low",
-                CreatedAt = tiedCreatedAt,
-            });
-            ctx.PhotoGalleries.Add(new PhotoGallery
-            {
-                Id = idMid, EventEditionId = edition.Id, Url = "https://photos.example.com/tied-mid",
-                CreatedAt = tiedCreatedAt,
-            });
-            ctx.PhotoGalleries.Add(new PhotoGallery
-            {
-                Id = idHigh, EventEditionId = edition.Id, Url = "https://photos.example.com/tied-high",
-                CreatedAt = tiedCreatedAt,
-            });
-            await ctx.SaveChangesAsync();
-        }
-
-        using var ctx2 = _factory.CreateContext();
-        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx2);
-
-        var page1 = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 1), CancellationToken.None);
-        var page2 = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(2, 1), CancellationToken.None);
-        var page3 = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(3, 1), CancellationToken.None);
-
-        // CreatedAt DESC, Id DESC -> idHigh, idMid, idLow, one per page, no duplicate/skip.
-        Assert.Equal(idHigh, page1.Items.Single().Id);
-        Assert.Equal(idMid, page2.Items.Single().Id);
-        Assert.Equal(idLow, page3.Items.Single().Id);
-
-        var seenIds = new[] { page1, page2, page3 }.SelectMany(r => r.Items).Select(i => i.Id).ToList();
-        Assert.Equal(seenIds.Distinct().Count(), seenIds.Count);
-        Assert.Equal(new[] { idHigh, idMid, idLow }.OrderBy(id => id), seenIds.OrderBy(id => id));
-    }
-
-    [Fact]
-    public async Task GetPhotoGalleriesPaged_ClampsPageSize_AboveMax()
-    {
-        var edition = await SeedEdition();
-        using (var ctx = _factory.CreateContext())
-        {
-            var handler = new CreatePhotoGalleryCommandHandler(ctx, _cacheInvalidator, _rehostService);
-            for (var i = 0; i < 3; i++)
-            {
-                await handler.Handle(new CreatePhotoGalleryCommand(
-                    EventEditionId: edition.Id, Url: $"https://photos.example.com/clamp-{i}",
-                    PhotographerId: null, Title: null
-                ), CancellationToken.None);
-            }
-        }
-
-        using var ctx2 = _factory.CreateContext();
-        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx2);
-        // #1889-style unbounded pageSize must not reach the DB as-is — it's clamped to 100.
-        var result = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 5000), CancellationToken.None);
-
-        Assert.Equal(3, result.Total);
-        Assert.Equal(3, result.Items.Count);
-    }
-
-    [Fact]
-    public async Task GetPhotoGalleriesPaged_Returns_EmptyList_WhenNoGalleries()
-    {
-        using var ctx = _factory.CreateContext();
-        var queryHandler = new GetPhotoGalleriesPagedQueryHandler(ctx);
-        var result = await queryHandler.Handle(new GetPhotoGalleriesPagedQuery(1, 25), CancellationToken.None);
-
-        Assert.Equal(0, result.Total);
-        Assert.Empty(result.Items);
     }
 
     // ─── Validators ───
