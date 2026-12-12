@@ -133,6 +133,25 @@ public class PhotoGalleryUrlRehostServiceTests
     }
 
     [Fact]
+    public async Task RehostAsync_UpstreamDeclaresNonImageContentType_FallsBackToOriginalUrl()
+    {
+        // #2070 follow-up: reproduces the staging bug where an upstream mis-declared actual JPEG
+        // bytes as text/plain — BoundedUrlFetcher must reject that before it ever reaches
+        // IPhotoStorage.UploadAsync, or the wrong Content-Type gets baked into Supabase Storage
+        // permanently (ORB then blocks it client-side forever, since Supabase sends nosniff).
+        var id = Guid.NewGuid();
+        var body = Encoding.UTF8.GetBytes("actually-a-jpeg-mislabelled-by-upstream");
+        var handlerMock = MockHandlerReturning(HttpStatusCode.OK, body, "text/plain");
+        var storage = new FakePhotoStorage("https://proj.supabase.co/storage/v1/object/public/photo-galleries/unused.jpg");
+        var service = Service(handlerMock.Object, storage);
+
+        var result = await service.RehostAsync("https://sportmyndir.is/mislabelled.jpg", id, CancellationToken.None);
+
+        Assert.Equal("https://sportmyndir.is/mislabelled.jpg", result);
+        Assert.Equal(0, storage.UploadCallCount);
+    }
+
+    [Fact]
     public async Task RehostAsync_DeclaredContentLength_AboveLimit_FallsBackToOriginalUrl()
     {
         var id = Guid.NewGuid();

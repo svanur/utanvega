@@ -75,6 +75,28 @@ public static class BoundedUrlFetcher
 
             var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
 
+            // #2070 follow-up: reject anything the upstream doesn't declare as image/* before a
+            // single byte is uploaded to Supabase Storage. Reproduced live on staging: an upstream
+            // sent Content-Type: text/plain for an actual JPEG, PhotoGalleryUrlRehostService stored
+            // that declared type as the object's permanent Content-Type, and Supabase Storage's
+            // X-Content-Type-Options: nosniff then stops Chrome from MIME-sniffing past it — ORB
+            // blocks the response and the image renders as broken, permanently, until re-uploaded.
+            // A declared-MIME-type allow-list check is the chosen bar here rather than sniffing the
+            // first bytes against known image signatures: this fetch is already bounded/capped
+            // upstream of this point and callers (PhotoGalleryUrlRehostService, and transitively
+            // SupabasePhotoStorage) only ever need a well-formed Content-Type to store/serve the
+            // bytes correctly, not proof the bytes are a specific decodable format — magic-byte
+            // sniffing would add complexity for attacks (a mislabelled-but-still-image upload) this
+            // method doesn't need to defend against. Thrown as the same InvalidOperationException
+            // used for the other upstream-failure cases above/below, so both callers' existing
+            // handling (502 for the read-time proxy, fall-back-to-original-Url for the save-time
+            // re-host) applies to this case automatically.
+            if (!contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Upstream image fetch for PhotoGallery {photoGalleryId} declared non-image Content-Type '{contentType}'.");
+            }
+
             // Content-Length (if the upstream even sends one) is advisory only — a malicious or
             // misconfigured host could omit it or lie, so the real enforcement is the read-loop cap
             // below, not this early-out. This just avoids starting the read at all for the obvious case.
