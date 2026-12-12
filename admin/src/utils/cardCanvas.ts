@@ -1,4 +1,4 @@
-// Canvas drawing helpers for the Social Media page's share card (#1990).
+// Canvas drawing helpers for EventSocialCardDialog's share card.
 //
 // Ported from frontend/utils/cardCanvas.ts — admin has no shared code with frontend (confirmed:
 // no packages/shared import of this module anywhere), so this is a standalone admin-local copy

@@ -1,10 +1,7 @@
-// Per-event "Generate social card" dialog (#1991) — a single-event sibling to
-// SocialMediaPage.tsx's month-roundup card (#1990), built on the same admin-local
-// cardCanvas.ts primitives (via utils/eventSocialCard.ts — see #2056, the drawing functions
-// moved there so this file could stay component-only for react-refresh). Deliberately NOT a
-// shared component with SocialMediaPage: that page draws a list of events for a month, this
-// draws one event's own name/date/location/tags, and the two layouts don't overlap enough to be
-// worth forcing into one drawCard signature.
+// Per-event "Generate social card" dialog (#1991) — draws this event's own
+// name/date/location/tags as a 1080x1080 PNG, built on the admin-local cardCanvas.ts primitives
+// (via utils/eventSocialCard.ts — see #2056, the drawing functions moved there so this file could
+// stay component-only for react-refresh).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
@@ -36,10 +33,7 @@ interface KeyedPhoto {
     photo: EditionPhotoGallery;
 }
 
-// Thumbnail tile for the background-image picker — mirrors SocialMediaPage.tsx's own (module-
-// private, not exported) BackgroundTile. Duplicated rather than imported: the two dialogs are
-// otherwise independent, and importing a page-local component into a form-card dialog would
-// couple them for no shared behavior beyond this one tile's styling.
+// Thumbnail tile for the background-image picker.
 function GalleryTile({ label, imageUrl, selected, onClick }: { label: string; imageUrl: string | null; selected: boolean; onClick: () => void }) {
     const theme = useTheme();
     return (
@@ -90,8 +84,8 @@ function EventSocialCardDialogBody({ event, onClose }: { event: EventDetailDto; 
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [creditPhotographer, setCreditPhotographer] = useState(true);
     const [backgroundImage, setBackgroundImage] = useState<HTMLImageElement | null>(null);
-    // Same rationale as SocialMediaPage.tsx: a non-CORS-friendly background URL fails to load
-    // silently (the canvas falls back to the gradient) unless this surfaces it explicitly.
+    // A non-CORS-friendly background URL fails to load silently (the canvas falls back to the
+    // gradient) unless this surfaces it explicitly.
     const [backgroundLoadError, setBackgroundLoadError] = useState(false);
     const [snackbar, setSnackbar] = useState('');
 
@@ -108,8 +102,8 @@ function EventSocialCardDialogBody({ event, onClose }: { event: EventDetailDto; 
         [flatPhotos, selectedKey],
     );
 
-    // Same load-then-draw pattern as SocialMediaPage.tsx — crossOrigin set before src so a
-    // CORS-enabled source doesn't taint the canvas and block toBlob() later.
+    // crossOrigin set before src so a CORS-enabled source doesn't taint the canvas and block
+    // toBlob() later.
     useEffect(() => {
         if (!selectedPhoto) return;
         let cancelled = false;

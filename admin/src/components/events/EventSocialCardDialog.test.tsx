@@ -291,7 +291,7 @@ describe('EventSocialCardDialog', () => {
             height = 400;
             set src(_value: string) { setTimeout(() => this.onload?.(), 0); }
         }
-        // @ts-expect-error minimal stand-in, same pattern as SocialMediaPage.test.tsx's FailingImage
+        // @ts-expect-error minimal stand-in for the browser's Image constructor
         globalThis.Image = SuccessImage;
 
         const editions = [buildEdition({ galleries: [{ url: 'https://example.com/a.jpg', title: null, titleEn: null, photographerName: null, photographerSlug: null, sortOrder: 0 }] })];
