@@ -19,7 +19,7 @@ import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import type { EventSummary, EventDetail, RaceDto } from '../hooks/useEvents';
 import { NewYearSplitterRows } from './NewYearSplitter';
-import { API_URL } from '../hooks/useTrails';
+import { API_URL, type TagInfo } from '../hooks/useTrails';
 import { haversineKm, formatDistanceKm } from '../utils/geo';
 import NearMeIcon from '@mui/icons-material/NearMe';
 import EventDateBadge from './EventDateBadge';
@@ -52,12 +52,23 @@ interface EventTableViewProps {
     sortField: SortField;
     sortDir: SortDir;
     onSortChange: (field: SortField) => void;
+    // #2016: gates the Tags column entirely (header + cells) rather than showing an empty column
+    // when the flag is off — mirrors RacesPage's own tagsEnabled gate for the list view.
+    tagsEnabled: boolean;
+    // #2016: in-place toggle into RacesPage's filters.selectedTags — same callback RacesPage's
+    // own tag-filter dropdown and list-view chips use, so a table-row chip click narrows the list
+    // without navigating away.
+    onToggleTag: (slug: string) => void;
 }
+
+// #2016: table rows cap visible tag chips and show a "+N" overflow chip instead of letting a
+// heavily-tagged event grow row height — mobile-first requirement from the work order.
+const MAX_VISIBLE_TABLE_TAGS = 2;
 
 export type SortField = 'name' | 'daysUntil' | 'nextEditionDate' | 'locationName' | 'activityType' | 'type' | 'distance';
 export type SortDir = 'asc' | 'desc';
 
-const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, onToggleFavorite, isFavoriteEvent, weekRange, months, sortField, sortDir, onSortChange }) => {
+const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, onToggleFavorite, isFavoriteEvent, weekRange, months, sortField, sortDir, onSortChange, tagsEnabled, onToggleTag }) => {
     const { t } = useTranslation();
     const loc = useLocalize();
     const navigate = useNavigate();
@@ -94,6 +105,49 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                 setLoadingIds(prev => { const next = new Set(prev); next.delete(id); return next; });
             });
     }, []);
+
+    // #2016: compact tags cell shared by both row kinds below — same chip styling as
+    // RacesPage/TrailCard (filled+tag.color when set, outlined otherwise), capped at
+    // MAX_VISIBLE_TABLE_TAGS with a "+N" overflow chip rather than letting the row grow. Only
+    // called when tagsEnabled (callers gate the whole column), so no "no tags" branch needed for
+    // the disabled case — the empty-tags case still renders the same "—" placeholder the other
+    // columns use.
+    const renderTagCell = useCallback((tags: TagInfo[] | null | undefined) => {
+        if (!tags || tags.length === 0) return <Typography variant="body2" color="text.secondary">—</Typography>;
+        const visible = tags.slice(0, MAX_VISIBLE_TABLE_TAGS);
+        const overflow = tags.length - visible.length;
+        return (
+            <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ maxWidth: 150 }}>
+                {visible.map(tag => (
+                    <Chip
+                        key={tag.slug}
+                        label={loc(tag.name, tag.nameEn) ?? tag.name}
+                        size="small"
+                        onClick={(e) => { e.stopPropagation(); onToggleTag(tag.slug); }}
+                        sx={{
+                            backgroundColor: tag.color || undefined,
+                            color: tag.color ? '#fff' : undefined,
+                            fontSize: '0.65rem',
+                            height: 20,
+                            cursor: 'pointer',
+                        }}
+                        variant={tag.color ? 'filled' : 'outlined'}
+                    />
+                ))}
+                {overflow > 0 && (
+                    <Tooltip title={tags.slice(MAX_VISIBLE_TABLE_TAGS).map(tag => loc(tag.name, tag.nameEn) ?? tag.name).join(', ')}>
+                        <Chip
+                            label={`+${overflow}`}
+                            size="small"
+                            variant="outlined"
+                            aria-label={t('races.table.moreTags', { count: overflow })}
+                            sx={{ fontSize: '0.65rem', height: 20 }}
+                        />
+                    </Tooltip>
+                )}
+            </Stack>
+        );
+    }, [loc, onToggleTag, t]);
 
     const getDistanceKm = useCallback((e: EventSummary): number | null =>
         userLocation && e.gpxPointLat != null && e.gpxPointLng != null
@@ -170,8 +224,10 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
         { field: 'name', label: t('races.table.name', 'Name') },
     ];
 
-    // +1 star, +1 expand, +4 manual headers (Distances, km away, Location, Links)
-    const totalColumns = columns.length + 6;
+    // +1 star, +1 expand, +4 manual headers (Distances, km away, Location, Links), +1 Tags
+    // when tagsEnabled — kept in the column count so colSpan-ed rows (year/holiday dividers,
+    // the expandable race-detail row) still span the full table width.
+    const totalColumns = columns.length + 6 + (tagsEnabled ? 1 : 0);
 
     return (
         <TableContainer component={Paper} elevation={1} sx={{ borderRadius: 2, width: '100%', overflowX: 'auto' }}>
@@ -192,6 +248,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                             </TableCell>
                         ))}
                         <TableCell>{t('races.table.distances', 'Distances')}</TableCell>
+                        {tagsEnabled && <TableCell>{t('filters.tags')}</TableCell>}
                         <TableCell>
                             <TableSortLabel active={sortField === 'locationName'} direction={sortField === 'locationName' ? sortDir : 'asc'} onClick={() => onSortChange('locationName')}>
                                 {t('trail.location', 'Location')}
@@ -322,6 +379,7 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                             <Typography variant="body2" color="text.secondary">—</Typography>
                                         )}
                                     </TableCell>
+                                    {tagsEnabled && <TableCell>{renderTagCell(event.tags)}</TableCell>}
                                     <TableCell>
                                         {event.locationName ? (
                                             <Stack direction="row" alignItems="center" spacing={0.5}>
@@ -498,6 +556,8 @@ const EventTableView: React.FC<EventTableViewProps> = ({ events, userLocation, o
                                         )}
                                     </TableCell>
 
+                                    {/* Tags */}
+                                    {tagsEnabled && <TableCell>{renderTagCell(event.tags)}</TableCell>}
 
                                     {/* Location */}
                                     <TableCell>

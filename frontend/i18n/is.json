@@ -835,6 +835,10 @@
             }
         },
         "changelog": {
+            "v1_19_4": {
+                "title": "Merki(tag) birt á viðburðum og í töflum, auk endurhannaðrar merkjasíðu í stjórnborði",
+                "description": "Viðburðir með merki birta þau nú sem flögur í viðburðalistanum — bæði í spjalda- og töfluyfirliti, með „+N“ flögu þegar merkin eru mörg. Merki eru einnig á síðu viðburðar. Með því að smella á merki er farið beint í lista fyrir það merki. Í stjórnborði fær hvert merki sína eigin síðu sem sýnir hvaða hlaupaleiðir og viðburðir bera það. Merkjalistinn sýnir nú fjölda viðburða fyrir hvert merki."
+            },
             "v1_19_3": {
                 "title": "Snjallari viðburðasíun, hægt að velja margar staðsetningar og lagfæringar á styrktaraðilum",
                 "description": "Nú er hægt að velja margar staðsetningar í senn á staðsetningasíðunni og fara beint í sameinaðan hlaupaleiðalista fyrir þær allar. Síun eftir staðsetningu á viðburðasíðunni er núna jafn snjöll og á hlaupaleiðum og tekur einnig til undirstaðsetninga. Kortasíður passa núna svæðamörk réttilega við allar undirstaðsetningar, ekki bara svæðið sjálft. Valstikan á staðsetningasíðunni er núna alltaf föst við botn skjásins og birtist ekki undir uppsetningarborðanum. Merki styrktaraðila flæða ekki lengur út fyrir á litlum skjám og eru nú með snertiflöt sem er að minnsta kosti 44px."
@@ -1742,7 +1746,10 @@
             "cutoff": "Tímamörk",
             "resaleLink": "Sala og skipti á miðum",
             "resaleHref": "https://www.facebook.com/groups/1146319782540776",
-            "certifications": "Vottun"
+            "certifications": "Vottun",
+            "moreTags_one": "+{{count}} merki til viðbótar",
+            "moreTags_other": "+{{count}} merki til viðbótar",
+            "moreTags": "+{{count}} merki til viðbótar"
         },
         "nearMe": {
             "label": "Nærri mér",

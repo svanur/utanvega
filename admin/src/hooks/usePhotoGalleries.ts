@@ -171,3 +171,4 @@ export function usePhotoGalleries(editionId: string | null, onMutated?: () => vo
 
     return { galleries, loading, error, refresh: invalidate, createPhotoGallery, updatePhotoGallery, updatePhotoGalleriesBatch, deletePhotoGallery };
 }
+

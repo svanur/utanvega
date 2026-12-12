@@ -15,8 +15,8 @@ import type { TagDto } from '../../hooks/useTags';
 // so the chain never reaches supabase.ts. EventFormCard also pulls in useLocations/useOrganizers/
 // useTags, all built on useQuery, so every GET below needs an answer too, not just the tags one.
 const TAGS: TagDto[] = [
-  { id: 'tag-1', name: 'Mountain', nameEn: null, slug: 'mountain', color: '#ff0000', trailCount: 0 },
-  { id: 'tag-2', name: 'Night', nameEn: null, slug: 'night', color: '#0000ff', trailCount: 0 },
+  { id: 'tag-1', name: 'Mountain', nameEn: null, slug: 'mountain', color: '#ff0000', trailCount: 0, eventCount: 0 },
+  { id: 'tag-2', name: 'Night', nameEn: null, slug: 'night', color: '#0000ff', trailCount: 0, eventCount: 0 },
 ];
 
 const putBodies: Record<string, unknown>[] = [];

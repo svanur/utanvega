@@ -945,8 +945,8 @@ describe('EventDetailsStep — Type/Activity/Status Selects are reachable via ge
 // below mirror EventFormCard.test.tsx's openTagsDropdown/chooseTagOption exactly (same Autocomplete
 // component, same jsdom quirks it documents).
 const WIZARD_TAGS: TagDto[] = [
-  { id: 'tag-1', name: 'Mountain', nameEn: null, slug: 'mountain', color: '#ff0000', trailCount: 0 },
-  { id: 'tag-2', name: 'Night', nameEn: null, slug: 'night', color: '#0000ff', trailCount: 0 },
+  { id: 'tag-1', name: 'Mountain', nameEn: null, slug: 'mountain', color: '#ff0000', trailCount: 0, eventCount: 0 },
+  { id: 'tag-2', name: 'Night', nameEn: null, slug: 'night', color: '#0000ff', trailCount: 0, eventCount: 0 },
 ];
 
 // getByRole('combobox', ...) rather than getByLabelText('Tags') — once the listbox is open its

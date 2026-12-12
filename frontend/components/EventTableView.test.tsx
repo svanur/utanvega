@@ -109,6 +109,8 @@ function renderTable(events: EventSummary[]) {
                     sortField="daysUntil"
                     sortDir="asc"
                     onSortChange={() => {}}
+                    tagsEnabled={false}
+                    onToggleTag={() => {}}
                 />
             </ThemeProvider>
         </HistoryRouter>
@@ -137,6 +139,8 @@ function renderTableWithHistorySpy(events: EventSummary[]) {
                     sortField="daysUntil"
                     sortDir="asc"
                     onSortChange={() => {}}
+                    tagsEnabled={false}
+                    onToggleTag={() => {}}
                 />
             </ThemeProvider>
         </HistoryRouter>
@@ -163,6 +167,8 @@ describe('EventTableView sort is a fully controlled component (#1953)', () => {
                         sortField={sortField as never}
                         sortDir={sortDir as never}
                         onSortChange={onSortChange as never}
+                        tagsEnabled={false}
+                        onToggleTag={() => {}}
                     />
                 </ThemeProvider>
             </HistoryRouter>
@@ -480,5 +486,112 @@ describe('EventTableView table row is not a second keyboard tab stop (#1933)', (
         expect(row.getAttribute('role')).not.toBe('link');
         expect(row.getAttribute('tabindex')).toBeNull();
         expect(container.querySelector('a[href="/events/series-run"]')).not.toBeNull();
+    });
+});
+
+// #2016: compact Tags column — a chip per event.tags entry (filled+tag.color when set, outlined
+// otherwise, same styling as RacesPage's list-view card chips), capped at MAX_VISIBLE_TABLE_TAGS
+// with a "+N" overflow chip rather than growing row height, and gated entirely (header + cells)
+// by the tagsEnabled prop RacesPage passes down.
+describe('EventTableView Tags column (#2016)', () => {
+    function renderTableWithTags(events: Parameters<typeof renderTable>[0], tagsEnabled: boolean, onToggleTag: (slug: string) => void = () => {}) {
+        const theme = createAppTheme('light');
+        return render(
+            <HistoryRouter history={createMemoryHistory()}>
+                <ThemeProvider theme={theme}>
+                    <EventTableView
+                        events={events}
+                        userLocation={null}
+                        onToggleFavorite={() => {}}
+                        isFavoriteEvent={() => false}
+                        weekRange={null}
+                        months={[]}
+                        sortField="daysUntil"
+                        sortDir="asc"
+                        onSortChange={() => {}}
+                        tagsEnabled={tagsEnabled}
+                        onToggleTag={onToggleTag}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+    }
+
+    const tagMountain = { name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null };
+    const tagCity = { name: 'Borgarhlaup', nameEn: 'City run', slug: 'borgarhlaup', color: '#ff0000' };
+    const tagWinter = { name: 'Vetur', nameEn: 'Winter', slug: 'vetur', color: null };
+
+    it('renders a Tags column header and a chip per tag, filled when tag.color is set and outlined when it is not', () => {
+        renderTableWithTags([
+            makeEvent({ slug: 'event-a', name: 'Event A', tags: [tagMountain] }),
+            makeEvent({ slug: 'event-b', name: 'Event B', tags: [tagCity] }),
+        ], true);
+
+        expect(screen.getByText('Tags')).not.toBeNull();
+
+        const outlinedChip = screen.getByText('Mountain run').closest('.MuiChip-root');
+        expect(outlinedChip?.className).toContain('MuiChip-outlined');
+        const filledChip = screen.getByText('City run').closest('.MuiChip-root');
+        expect(filledChip?.className).toContain('MuiChip-filled');
+    });
+
+    it('shows an em-dash placeholder (not an empty chip row) for an event with no tags, while tagsEnabled', () => {
+        renderTableWithTags([makeEvent({ slug: 'event-untagged', name: 'Untagged Event' })], true);
+
+        expect(screen.getByText('Untagged Event')).not.toBeNull();
+        // Same "—" placeholder every other empty cell (Location, Near me) in this table uses —
+        // not a regression-prone absence check alone.
+        expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+    });
+
+    it('omits the Tags column header and every tag chip entirely when tagsEnabled is false', () => {
+        renderTableWithTags([makeEvent({ slug: 'event-a', name: 'Event A', tags: [tagMountain] })], false);
+
+        expect(screen.queryByText('Tags')).toBeNull();
+        expect(screen.queryByText('Mountain run')).toBeNull();
+    });
+
+    it('caps visible chips at MAX_VISIBLE_TABLE_TAGS and shows a "+N" overflow chip with an aria-label', () => {
+        renderTableWithTags([makeEvent({ slug: 'event-a', name: 'Event A', tags: [tagMountain, tagCity, tagWinter] })], true);
+
+        expect(screen.getByText('Mountain run')).not.toBeNull();
+        expect(screen.getByText('City run')).not.toBeNull();
+        expect(screen.queryByText('Winter')).toBeNull();
+        const overflowChip = screen.getByText('+1');
+        expect(overflowChip.closest('[aria-label]')?.getAttribute('aria-label')).toBe('+1 more tag');
+    });
+
+    it('clicking a tag chip calls onToggleTag(slug) and does not bubble into the row\'s own navigation', () => {
+        const onToggleTag = vi.fn();
+        const theme = createAppTheme('light');
+        const history = createMemoryHistory();
+        const pushSpy = vi.spyOn(history, 'push');
+        render(
+            <HistoryRouter history={history}>
+                <ThemeProvider theme={theme}>
+                    <EventTableView
+                        events={[makeEvent({ slug: 'event-a', name: 'Event A', tags: [tagMountain] })]}
+                        userLocation={null}
+                        onToggleFavorite={() => {}}
+                        isFavoriteEvent={() => false}
+                        weekRange={null}
+                        months={[]}
+                        sortField="daysUntil"
+                        sortDir="asc"
+                        onSortChange={() => {}}
+                        tagsEnabled
+                        onToggleTag={onToggleTag}
+                    />
+                </ThemeProvider>
+            </HistoryRouter>
+        );
+
+        fireEvent.click(screen.getByText('Mountain run'));
+
+        expect(onToggleTag).toHaveBeenCalledWith('fjallahlaup');
+        // The row's own onClick navigates to /events/event-a (via history.push) — the chip click's
+        // stopPropagation must keep that from also firing, same convention as every other in-row
+        // action (Register/Results buttons, the favorite star).
+        expect(pushSpy).not.toHaveBeenCalled();
     });
 });

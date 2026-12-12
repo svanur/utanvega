@@ -68,4 +68,7 @@ public static class CacheKeys
 
     // Analytics
     public static string Analytics => "analytics";
+
+    // PhotoGalleries
+    public static string PhotoGalleryImage(Guid id) => $"photo-gallery-image:{id}";
 }

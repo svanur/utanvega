@@ -47,6 +47,7 @@ const EventHealth = lazy(() => import('./pages/EventHealth'));
 const EditionHealth = lazy(() => import('./pages/EditionHealth'));
 const TrailMapView = lazy(() => import('./pages/TrailMapView'));
 const TagManagement = lazy(() => import('./pages/TagManagement'));
+const TagDetailPage = lazy(() => import('./pages/TagDetailPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const FeatureFlagsPage = lazy(() => import('./pages/FeatureFlagsPage'));
 const EventsListPage = lazy(() => import('./pages/EventsListPage'));
@@ -104,12 +105,13 @@ const PAGE_PATHS: Record<PageKey, string> = {
   'advent-entries': '/advent-entries',
 };
 
-function pathToPage(pathname: string): PageKey {
+export function pathToPage(pathname: string): PageKey {
   if (pathname.startsWith('/events')) return 'events';
   if (pathname.startsWith('/trails')) return 'trails';
   if (pathname.startsWith('/locations')) return 'locations';
   if (pathname.startsWith('/organizers')) return 'organizers';
   if (pathname.startsWith('/photographers')) return 'photographers';
+  if (pathname.startsWith('/tags')) return 'tags';
   const entry = Object.entries(PAGE_PATHS).find(([, path]) => path === pathname);
   return (entry?.[0] as PageKey) ?? 'dashboard';
 }
@@ -383,7 +385,11 @@ function AdminContent() {
           ) : currentPage === 'map' ? (
             <TrailMapView onEditTrail={(id) => navigate(`/trails/${id}`)} />
           ) : currentPage === 'tags' ? (
-            <TagManagement onNotify={notify} />
+            <Routes>
+              <Route path="/tags/new" element={<TagDetailPage onNotify={notify} />} />
+              <Route path="/tags/:slug" element={<TagDetailPage onNotify={notify} />} />
+              <Route path="/tags" element={<TagManagement onNotify={notify} />} />
+            </Routes>
           ) : currentPage === 'analytics' ? (
             <AnalyticsPage />
           ) : currentPage === 'features' ? (

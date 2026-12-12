@@ -835,6 +835,10 @@
             }
         },
         "changelog": {
+            "v1_19_4": {
+                "title": "Event tags now shown on cards, tables, and details, plus a revamped Tags admin page",
+                "description": "Tagged events now display their tags as clickable chips on the events list — in both card and table view, with a tidy \"+N\" when there are several — and on each event's own details page; clicking a tag jumps straight to the matching filtered list. In admin, Tags moved from a popup dialog to its own page per tag, showing exactly which trails and events carry it, and the Tags list now shows an event count alongside the trail count."
+            },
             "v1_19_3": {
                 "title": "Multi-select locations, tree-aware event filtering, and sponsor-logo fixes on mobile",
                 "description": "You can now select multiple locations on the locations page and jump straight to a combined trails view filtered by all of them. The events location filter is now tree-aware like the trails filter, matching a region's descendant locations too. Map views correctly match a region's boundary overlay against all of its descendant locations, not just the region itself. The locations selection bar now stays fixed to the bottom of the screen and no longer gets covered by the install banner. Sponsor logos no longer overflow the hero banner on narrow phones, and their tap target is now at least 44px."
@@ -1742,7 +1746,10 @@
             "cutoff": "Time Limit",
             "resaleLink": "Ticket resale group",
             "resaleHref": "https://www.facebook.com/groups/1146319782540776",
-            "certifications": "Credentials"
+            "certifications": "Credentials",
+            "moreTags_one": "+{{count}} more tag",
+            "moreTags_other": "+{{count}} more tags",
+            "moreTags": "+{{count}} more tags"
         },
         "nearMe": {
             "label": "Near me",

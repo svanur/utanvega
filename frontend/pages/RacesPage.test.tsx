@@ -38,7 +38,10 @@ afterEach(cleanup);
 // #2017 round 3: reset the mutable useLocationTree mock to its safe default (settled, empty
 // tree) before every test — only the tree-loading-transition test below overrides it, and must
 // not leak a `loading: true` state into any other test in this file.
-beforeEach(() => { mockLocationTree.current = { tree: [], loading: false }; });
+beforeEach(() => {
+    mockLocationTree.current = { tree: [], loading: false };
+    mockFlagsEnabled.current = true;
+});
 
 // RacesPage's t()/useLocalize() calls need a real, initialized i18next instance (react-i18next's
 // useTranslation() otherwise falls back to raw keys, e.g. `t('races.months', { returnObjects:
@@ -71,8 +74,13 @@ const { mockEvents } = vi.hoisted(() => ({
 vi.mock('../hooks/useEvents', () => ({
     useEvents: () => ({ events: mockEvents.current, loading: false, error: null, refresh: vi.fn() }),
 }));
+// #2016: mutable (mirrors mockLocationTree below) so the tag-chip disabled-flag test can flip
+// isEnabled() to false for just that one test, then every other test in this file — which relies
+// on the pre-existing default-true behavior for unrelated flags (resale_tickets, random_quote,
+// etc.) — gets it reset back by the beforeEach below.
+const { mockFlagsEnabled } = vi.hoisted(() => ({ mockFlagsEnabled: { current: true } }));
 vi.mock('../hooks/useFeatureFlags', () => ({
-    useFeatureFlags: () => ({ flags: {}, loaded: true, isEnabled: () => true }),
+    useFeatureFlags: () => ({ flags: {}, loaded: true, isEnabled: () => mockFlagsEnabled.current }),
 }));
 vi.mock('../hooks/useFavoriteEvents', () => ({
     useFavoriteEvents: () => ({ favoriteEvents: [], toggleFavoriteEvent: vi.fn(), isFavoriteEvent: () => false }),
@@ -525,6 +533,85 @@ describe('RacesPage tag filter (#1951)', () => {
         // rather than relying on the (expected either way) absence of the event's name.
         expect(screen.queryByText('Secret tag')).toBeNull();
         expect(screen.queryByText('Leyniflokkur')).toBeNull();
+    });
+});
+
+// #2016: event tags as chips on the list-view card itself (not just the #1951 filter dropdown
+// above) — filled+tag.color when set, outlined otherwise (mirrors TrailCard.tsx:431-450), gated
+// by tagsEnabled, and clicking one toggles filters.selectedTags in place rather than navigating to
+// the event's own details page.
+describe('RacesPage event-card tag chips (#2016)', () => {
+    const tagMountain = { name: 'Fjallahlaup', nameEn: 'Mountain run', slug: 'fjallahlaup', color: null };
+    const tagCity = { name: 'Borgarhlaup', nameEn: 'City run', slug: 'borgarhlaup', color: '#ff0000' };
+    const eventA = makeEvent({
+        id: 'event-a', slug: 'event-a', name: 'Event A',
+        daysUntil: 15, displayDate: '2026-12-10', nextEditionDate: '2026-12-10',
+        tags: [tagMountain],
+    });
+    const eventB = makeEvent({
+        id: 'event-b', slug: 'event-b', name: 'Event B',
+        daysUntil: 16, displayDate: '2026-12-11', nextEditionDate: '2026-12-11',
+        tags: [tagCity],
+    });
+
+    it('renders a tag chip on the event card itself, filled when tag.color is set and outlined when it is not', async () => {
+        mockEvents.current = [eventA, eventB];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event A')).not.toBeNull());
+        const cardA = screen.getByText('Event A').closest('.MuiCard-root') as HTMLElement;
+        const cardB = screen.getByText('Event B').closest('.MuiCard-root') as HTMLElement;
+
+        const outlinedChip = within(cardA).getByText('Mountain run').closest('.MuiChip-root');
+        expect(outlinedChip?.className).toContain('MuiChip-outlined');
+
+        const filledChip = within(cardB).getByText('City run').closest('.MuiChip-root');
+        expect(filledChip?.className).toContain('MuiChip-filled');
+    });
+
+    it('does not render a tag chip on a card for an event with no tags', async () => {
+        const untagged = makeEvent({
+            id: 'event-untagged-card', slug: 'event-untagged-card', name: 'No Tags Event',
+            daysUntil: 17, displayDate: '2026-12-12', nextEditionDate: '2026-12-12',
+        });
+        mockEvents.current = [untagged];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('No Tags Event')).not.toBeNull());
+        expect(screen.queryByText('Mountain run')).toBeNull();
+        expect(screen.queryByText('City run')).toBeNull();
+    });
+
+    it('clicking a card tag chip narrows the list in place, without navigating to the event', async () => {
+        mockEvents.current = [eventA, eventB];
+        const { pathnameRef } = renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event A')).not.toBeNull());
+        const cardA = screen.getByText('Event A').closest('.MuiCard-root') as HTMLElement;
+        fireEvent.click(within(cardA).getByText('Mountain run'));
+
+        await waitFor(() => {
+            expect(screen.getByText('Event A')).not.toBeNull();
+            expect(screen.queryByText('Event B')).toBeNull();
+        });
+        // The chip click must have stopped propagation/prevented the card's own RouterLink
+        // navigation — the route stays '/events', never '/events/event-a'.
+        expect(pathnameRef.current).toBe('/events');
+    });
+
+    it('renders no tag chips on the card itself when tags_page is disabled', async () => {
+        mockFlagsEnabled.current = false;
+        mockEvents.current = [eventA, eventB];
+        renderRacesPage('/events');
+
+        await waitFor(() => expect(screen.getByText('Event A')).not.toBeNull());
+        // Scoped to the card, not the whole screen — the pre-existing #1951 filter-dropdown chip
+        // (out of scope here, see the describe block above) stays ungated by tagsEnabled by
+        // design, so it still renders 'Mountain run' elsewhere in the DOM even with tags_page off.
+        const cardA = screen.getByText('Event A').closest('.MuiCard-root') as HTMLElement;
+        const cardB = screen.getByText('Event B').closest('.MuiCard-root') as HTMLElement;
+        expect(within(cardA).queryByText('Mountain run')).toBeNull();
+        expect(within(cardB).queryByText('City run')).toBeNull();
     });
 });
 

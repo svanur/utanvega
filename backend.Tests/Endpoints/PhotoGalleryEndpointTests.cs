@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Utanvega.Backend.Application.PhotoGalleries;
 using Utanvega.Backend.Core.Entities;
 using Utanvega.Backend.Tests.WebHost;
 
@@ -109,4 +110,5 @@ public class PhotoGalleryEndpointTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
 }
