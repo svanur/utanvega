@@ -224,6 +224,55 @@ describe('SocialMediaPage', () => {
         expect(screen.getByTestId('social-media-canvas')).toBeTruthy();
     });
 
+    // #2095: the picker tile used to render straight from the gallery's raw (possibly
+    // non-CORS, non-image-Content-Type) `url`, which ORB can block outright. It must instead go
+    // through the same id-keyed backend proxy the canvas loader (#2060) already uses.
+    it("renders a gallery row's picker tile from the id-keyed proxy endpoint, not the raw gallery url", async () => {
+        const gallery = {
+            id: 'gal-1', eventEditionId: 'edition-1', url: 'https://orb-blocked.example.com/photo.jpg',
+            photographerId: null, photographerName: null, title: null, titleEn: null,
+            sortOrder: 0, createdAt: '2024-01-01T00:00:00Z', createdBy: null,
+        };
+
+        apiFetchMock.mockImplementation((endpoint: string) => {
+            if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([]);
+            if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [gallery], total: 1 });
+            return Promise.resolve([]);
+        });
+
+        renderPage();
+
+        const photoThumb = await screen.findByAltText('Photo') as HTMLImageElement;
+        expect(photoThumb.src).toContain('/api/v1/media/photo-galleries/gal-1/image');
+        expect(photoThumb.src).not.toContain('orb-blocked.example.com');
+    });
+
+    // #2095: a proxy fetch that fails (timeout/404/rejected content-type) must show an MUI
+    // broken-image icon in the tile, not the browser's native broken-image glyph.
+    it("shows a broken-image icon in the tile when the proxy image fails to load, instead of the native glyph", async () => {
+        const gallery = {
+            id: 'gal-1', eventEditionId: 'edition-1', url: 'https://orb-blocked.example.com/photo.jpg',
+            photographerId: null, photographerName: null, title: null, titleEn: null,
+            sortOrder: 0, createdAt: '2024-01-01T00:00:00Z', createdBy: null,
+        };
+
+        apiFetchMock.mockImplementation((endpoint: string) => {
+            if (endpoint.startsWith('/api/v1/admin/events')) return Promise.resolve([]);
+            if (endpoint.startsWith('/api/v1/admin/photo-galleries')) return Promise.resolve({ items: [gallery], total: 1 });
+            return Promise.resolve([]);
+        });
+
+        renderPage();
+
+        const photoThumb = await screen.findByAltText('Photo');
+        await act(async () => {
+            fireEvent.error(photoThumb);
+        });
+
+        expect(screen.queryByAltText('Photo')).toBeNull();
+        expect(screen.getByTestId('BrokenImageIcon')).toBeTruthy();
+    });
+
     // #1992 — the "Events Next Month" mode, alongside the pre-existing "Registration Opened" one.
     describe('Events Next Month mode', () => {
         const nextMonth = now.add(1, 'month').startOf('month');

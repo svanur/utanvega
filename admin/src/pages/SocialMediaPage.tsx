@@ -18,6 +18,7 @@ import {
 import ShareIcon from '@mui/icons-material/Share';
 import DownloadIcon from '@mui/icons-material/Download';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import BrokenImageIcon from '@mui/icons-material/BrokenImage';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEvents, type EventSummaryDto } from '../hooks/useEvents';
@@ -212,8 +213,18 @@ export function buildCaptionText(heading: string, matchingEvents: MatchingEvent[
 
 // Thumbnail tile for the background-image picker — shared by the "no background" tile and every
 // PhotoGallery row so selection styling (border/ring) stays in one place.
-function BackgroundTile({ label, imageUrl, selected, onClick }: { label: string; imageUrl: string | null; selected: boolean; onClick: () => void }) {
+//
+// #2095: galleryId (not the gallery's raw `url`) is what the tile renders from — the picker used
+// to render a plain <img src={g.url}> straight from the upstream host, which ORB silently blocks
+// for a non-image Content-Type or a host that sends none (the same failure class #2060 already
+// fixed for the canvas preview below). Routing through the same id-keyed proxy endpoint as that
+// canvas loader keeps the two thumbnails — picker tile and rendered preview — in agreement about
+// whether a given gallery's image is actually loadable, instead of the tile looking fine while the
+// canvas silently fell back to the gradient.
+function BackgroundTile({ label, galleryId, selected, onClick }: { label: string; galleryId: string | null; selected: boolean; onClick: () => void }) {
     const theme = useTheme();
+    const [imageFailed, setImageFailed] = useState(false);
+    const imageUrl = galleryId ? `${API_URL}/api/v1/media/photo-galleries/${galleryId}/image` : null;
     return (
         <Tooltip title={label}>
             <Box
@@ -234,8 +245,16 @@ function BackgroundTile({ label, imageUrl, selected, onClick }: { label: string;
                     boxShadow: selected ? `0 0 0 2px ${theme.palette.primary.main}` : 'none',
                 }}
             >
-                {imageUrl ? (
-                    <Box component="img" src={imageUrl} alt={label} sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                {imageUrl && !imageFailed ? (
+                    <Box
+                        component="img"
+                        src={imageUrl}
+                        alt={label}
+                        onError={() => setImageFailed(true)}
+                        sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                ) : imageUrl ? (
+                    <BrokenImageIcon color="disabled" />
                 ) : (
                     <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', px: 0.5 }}>None</Typography>
                 )}
@@ -412,7 +431,7 @@ export default function SocialMediaPage() {
                                 <Box sx={{ display: 'flex', gap: 1, overflowX: 'auto', pb: 1 }}>
                                     <BackgroundTile
                                         label="No background (gradient)"
-                                        imageUrl={null}
+                                        galleryId={null}
                                         selected={backgroundId === null}
                                         onClick={() => { setBackgroundId(null); setBackgroundImage(null); setBackgroundLoadError(false); }}
                                     />
@@ -420,7 +439,7 @@ export default function SocialMediaPage() {
                                         <BackgroundTile
                                             key={g.id}
                                             label={g.photographerName ? `Photo by ${g.photographerName}` : 'Photo'}
-                                            imageUrl={g.url}
+                                            galleryId={g.id}
                                             selected={backgroundId === g.id}
                                             onClick={() => { setBackgroundId(g.id); setBackgroundLoadError(false); }}
                                         />
