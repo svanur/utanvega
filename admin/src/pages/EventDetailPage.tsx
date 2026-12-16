@@ -670,7 +670,10 @@ export function EditionDialogInner({ open, edition, eventId, onClose, onSaved, o
               // Full instant now (#1071), not just a calendar day — stored without a timezone
               // offset, matching EditionStatusHelpers.AsUtc's "relabel rather than convert" contract.
               onChange={v => set('registrationOpens', v ? v.format('YYYY-MM-DDTHH:mm:ss') : '')}
-              referenceDate={referenceDate}
+              // Registration almost always opens in the current year, even when the edition's
+              // own Year (and thus referenceDate) is next year — default the empty-field calendar
+              // to today, not to the edition's Year (#2103).
+              referenceDate={dayjs()}
               slotProps={{ textField: { size: 'small', fullWidth: true } }} />
             <DateTimePicker label="Registration closes"
               value={form.registrationCloses ? dayjs.utc(form.registrationCloses) : null}
