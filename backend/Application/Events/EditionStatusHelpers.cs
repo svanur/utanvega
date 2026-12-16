@@ -23,9 +23,11 @@ public static class EditionStatusHelpers
 
     // RegistrationStatus is stored (set by hand via the admin dropdown, or forced by
     // CancelWithRaces()/CompleteWithRaces()) but can go stale the moment registration actually
-    // opens or closes. When both RegistrationOpens and RegistrationCloses are set, derive the
+    // opens or closes. Whenever RegistrationOpens and/or RegistrationCloses are set, derive the
     // live value from "now" instead of trusting whatever was last saved — same "derive live,
     // don't store and let it go stale" precedent as ComputeEffectiveCancelled above.
+    // RegistrationCloses is optional by design (#2101): an edition can be opens-only (no known
+    // closing date), in which case it reads Open indefinitely once RegistrationOpens has passed.
     public static RegistrationStatus ComputeEffectiveRegistrationStatus(
         EditionStatus status,
         RegistrationStatus storedStatus,
@@ -49,12 +51,18 @@ public static class EditionStatusHelpers
         if (storedStatus == RegistrationStatus.Invitational)
             return RegistrationStatus.Invitational;
 
-        if (registrationOpens.HasValue && registrationCloses.HasValue)
-        {
-            if (now < registrationOpens.Value) return RegistrationStatus.NotStarted;
-            if (now >= EffectiveRegistrationClosesInstant(registrationCloses.Value)) return RegistrationStatus.Closed;
+        // RegistrationCloses is optional by design (#2101) — an edition can declare only when
+        // registration opens and leave it open-ended (e.g. mt-esja-ultra), so RegistrationOpens
+        // alone is enough to derive NotStarted/Open; RegistrationCloses alone (opens null) still
+        // only ever contributes the Closed check below, same as when both are set.
+        if (registrationOpens.HasValue && now < registrationOpens.Value)
+            return RegistrationStatus.NotStarted;
+
+        if (registrationCloses.HasValue && now >= EffectiveRegistrationClosesInstant(registrationCloses.Value))
+            return RegistrationStatus.Closed;
+
+        if (registrationOpens.HasValue)
             return RegistrationStatus.Open;
-        }
 
         // No window to compute from — today's behaviour, unchanged.
         return storedStatus;

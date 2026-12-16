@@ -246,6 +246,70 @@ public class EditionStatusHelpersTests
         Assert.Equal(RegistrationStatus.Open, result);
     }
 
+    // ─── Opens-only window (#2101) — RegistrationCloses is optional by design ───
+
+    [Fact]
+    public void ComputeEffectiveRegistrationStatus_OpensOnly_OpensInPast_ReturnsOpen()
+    {
+        // The mt-esja-ultra bug: RegistrationOpens set and already past, RegistrationCloses null —
+        // must read Open rather than getting stuck on whatever was last stored, since there's no
+        // closes window to ever flip it to Closed.
+        var opens = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var now = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = EditionStatusHelpers.ComputeEffectiveRegistrationStatus(
+            EditionStatus.Confirmed, RegistrationStatus.NotStarted, opens, null, now);
+
+        Assert.Equal(RegistrationStatus.Open, result);
+    }
+
+    [Fact]
+    public void ComputeEffectiveRegistrationStatus_OpensOnly_OpensInFuture_ReturnsNotStarted()
+    {
+        // Unchanged edge of the same opens-only case: before RegistrationOpens, still NotStarted.
+        var opens = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = EditionStatusHelpers.ComputeEffectiveRegistrationStatus(
+            EditionStatus.Confirmed, RegistrationStatus.Open, opens, null, now);
+
+        Assert.Equal(RegistrationStatus.NotStarted, result);
+    }
+
+    [Fact]
+    public void ComputeEffectiveRegistrationStatus_OpensOnly_PastOpens_FeedsAvailableTicketStatusDownstream()
+    {
+        // mt-esja-ultra-equivalent fixture end to end: the fixed RegistrationStatus must also make
+        // ComputeEffectiveTicketStatus's unchanged switch read every race as Available, not stuck
+        // on NotStarted from a stale RegistrationStatus.
+        var opens = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var now = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var effectiveRegStatus = EditionStatusHelpers.ComputeEffectiveRegistrationStatus(
+            EditionStatus.Confirmed, RegistrationStatus.NotStarted, opens, null, now);
+
+        var ticketStatus = EditionStatusHelpers.ComputeEffectiveTicketStatus(
+            RaceStatus.Active, TicketStatus.NotStarted, effectiveRegStatus,
+            null, null, null, now);
+
+        Assert.Equal(RegistrationStatus.Open, effectiveRegStatus);
+        Assert.Equal(TicketStatus.Available, ticketStatus);
+    }
+
+    [Fact]
+    public void ComputeEffectiveRegistrationStatus_ClosesOnly_PastCloses_ReturnsClosed()
+    {
+        // RegistrationOpens null, RegistrationCloses set and already past — the Closed check must
+        // still engage on its own, independent of whether RegistrationOpens is present at all.
+        var closes = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var now = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = EditionStatusHelpers.ComputeEffectiveRegistrationStatus(
+            EditionStatus.Confirmed, RegistrationStatus.Open, null, closes, now);
+
+        Assert.Equal(RegistrationStatus.Closed, result);
+    }
+
     [Fact]
     public void ComputeEffectiveRegistrationStatus_StoredNotRequired_ReturnsNotRequiredEvenWithBothDatesSet()
     {
