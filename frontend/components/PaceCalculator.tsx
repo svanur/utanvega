@@ -197,12 +197,31 @@ export default function PaceCalculator() {
         }
     }, []);
 
-    // Promotes `field` into the driver pair (see promoteDriver()) and marks
-    // it as having a real, user-entered value. Returns the resulting pair so
-    // the caller can immediately compute() the right derived field.
-    const promote = (field: Field): [Field, Field] => {
-        const nextTouched: Touched = touched[field] ? touched : { ...touched, [field]: true };
-        const nextDrivers = promoteDriver(field, drivers, nextTouched);
+    // Promotes `field` into the driver pair (see promoteDriver()) based on its new value `val`,
+    // and keeps `touched` in sync with whether that value is real or blank. Returns the
+    // resulting pair so the caller can compute() the right derived field.
+    //
+    // #2106 review: touched[field] used to only ever get set to true, never back to false when
+    // the field was cleared - so a blanked field kept outranking a real-valued one in
+    // promoteDriver()'s tie-break, permanently blocking recompute. `touched` must track the
+    // field's *current* blank/non-blank state, not just "was ever edited".
+    const promote = (field: Field, val: string): [Field, Field] => {
+        const isBlank = val.trim() === '';
+        const nextTouched: Touched = touched[field] === !isBlank ? touched : { ...touched, [field]: !isBlank };
+
+        let nextDrivers = drivers;
+        if (isBlank) {
+            if (drivers.includes(field)) {
+                // `field` was a real driver but just got cleared - it isn't actually driving
+                // anything anymore, so hand its slot back to whatever was being derived before.
+                const other = drivers[0] === field ? drivers[1] : drivers[0];
+                nextDrivers = [other, derivedFieldOf(drivers)];
+            }
+            // else: `field` was already the derived slot - clearing it doesn't change who drives.
+        } else {
+            nextDrivers = promoteDriver(field, drivers, nextTouched);
+        }
+
         if (nextTouched !== touched) setTouched(nextTouched);
         if (nextDrivers !== drivers) setDrivers(nextDrivers);
         return nextDrivers;
@@ -210,20 +229,25 @@ export default function PaceCalculator() {
 
     const handlePaceChange = (val: string) => {
         setPaceStr(val);
-        const nextDrivers = promote('pace');
-        compute(derivedFieldOf(nextDrivers), val, distanceStr, timeStr);
+        const nextDrivers = promote('pace', val);
+        const derived = derivedFieldOf(nextDrivers);
+        // Never recompute the field the user is actively typing into - e.g. clearing Pace
+        // demotes it to the derived slot, but it should stay blank until something else changes.
+        if (derived !== 'pace') compute(derived, val, distanceStr, timeStr);
     };
 
     const handleDistanceChange = (val: string) => {
         setDistanceStr(val);
-        const nextDrivers = promote('distance');
-        compute(derivedFieldOf(nextDrivers), paceStr, val, timeStr);
+        const nextDrivers = promote('distance', val);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'distance') compute(derived, paceStr, val, timeStr);
     };
 
     const handleTimeChange = (val: string) => {
         setTimeStr(val);
-        const nextDrivers = promote('time');
-        compute(derivedFieldOf(nextDrivers), paceStr, distanceStr, val);
+        const nextDrivers = promote('time', val);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'time') compute(derived, paceStr, distanceStr, val);
     };
 
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
@@ -245,8 +269,9 @@ export default function PaceCalculator() {
         const d = unit === 'mi' ? km / MI_TO_KM : km;
         const dStr = d % 1 === 0 ? d.toString() : d.toFixed(2);
         setDistanceStr(dStr);
-        const nextDrivers = promote('distance');
-        compute(derivedFieldOf(nextDrivers), paceStr, dStr, timeStr);
+        const nextDrivers = promote('distance', dStr);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'distance') compute(derived, paceStr, dStr, timeStr);
     };
 
     const applyExample = (pace: string, distance: string, time: string) => {
@@ -323,8 +348,9 @@ export default function PaceCalculator() {
         const stepped = Math.max(0.25, current + direction * (5 / 60)); // step by 5 seconds
         const newPace = formatPace(stepped);
         setPaceStr(newPace);
-        const nextDrivers = promote('pace');
-        compute(derivedFieldOf(nextDrivers), newPace, distanceStr, timeStr);
+        const nextDrivers = promote('pace', newPace);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'pace') compute(derived, newPace, distanceStr, timeStr);
     };
 
     const stepDistance = (direction: 1 | -1) => {
@@ -332,8 +358,9 @@ export default function PaceCalculator() {
         const stepped = Math.max(0, current + direction);
         const newDist = stepped % 1 === 0 ? stepped.toString() : stepped.toFixed(2);
         setDistanceStr(newDist);
-        const nextDrivers = promote('distance');
-        compute(derivedFieldOf(nextDrivers), paceStr, newDist, timeStr);
+        const nextDrivers = promote('distance', newDist);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'distance') compute(derived, paceStr, newDist, timeStr);
     };
 
     const stepTime = (direction: 1 | -1) => {
@@ -341,8 +368,9 @@ export default function PaceCalculator() {
         const stepped = Math.max(1, current + direction); // step by 1 minute
         const newTime = formatTime(stepped);
         setTimeStr(newTime);
-        const nextDrivers = promote('time');
-        compute(derivedFieldOf(nextDrivers), paceStr, distanceStr, newTime);
+        const nextDrivers = promote('time', newTime);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'time') compute(derived, paceStr, distanceStr, newTime);
     };
 
     const stepElevation = (direction: 1 | -1) => {

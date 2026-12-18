@@ -125,4 +125,26 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
 
         expect(paceField().value).toBe('6:00');
     });
+
+    // #2106 review (round 1): touched[field] only ever latched to true, never back to false when
+    // the field was cleared - so a blanked Pace kept outranking real-valued Time in
+    // promoteDriver()'s tie-break, permanently blocking recompute on the next edit.
+    it('clearing Pace then retyping Distance recomputes Pace from Distance+Time, not stuck blank', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '4:20' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('43:20'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(paceField(), { target: { value: '' } });
+        expect(paceField().value).toBe(''); // cleared - nothing recomputes it yet
+        expect(timeField().value).toBe('43:20'); // untouched by the clear itself
+
+        fireEvent.change(distanceField(), { target: { value: '12' } });
+
+        // Distance+Time are the real inputs now (Time was never cleared) - Pace re-derives from
+        // them, matching pre-fix behavior. Before the touched-reset fix, Pace stayed permanently
+        // blank here and nothing recomputed at all.
+        expect(paceField().value).toBe('3:37');
+        expect(timeField().value).toBe('43:20'); // still a real input, not derived
+    });
 });
