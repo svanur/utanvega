@@ -147,4 +147,26 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(paceField().value).toBe('3:37');
         expect(timeField().value).toBe('43:20'); // still a real input, not derived
     });
+
+    // #2107 (PR #2106 round-2 review): compute()'s bothInputsNonNull guard silently no-opped
+    // when only one of the two required inputs was present, leaving the derived field showing
+    // its pre-clear value. Clearing both drivers one at a time, then retyping only one of them,
+    // must leave the derived field blank - not stuck on the stale value from before the clears.
+    it('#2107: clearing both Pace and Distance then retyping only Distance leaves Time blank, not stale', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('50:00'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(paceField(), { target: { value: '' } });
+        fireEvent.change(distanceField(), { target: { value: '' } });
+        expect(timeField().value).toBe('50:00'); // clearing a driver alone doesn't recompute
+
+        fireEvent.change(distanceField(), { target: { value: '8' } });
+
+        // Pace is still blank, so Time can't be derived from Pace+Distance yet - it must go
+        // blank rather than keep showing the pre-clear "50:00".
+        expect(paceField().value).toBe('');
+        expect(timeField().value).toBe('');
+    });
 });

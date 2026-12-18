@@ -188,12 +188,16 @@ export default function PaceCalculator() {
         const dist = parseDecimal(dVal) || null;
         const time = parseTime(tVal);
 
+        // #2107: when the two required inputs aren't both present, the derived field must be
+        // cleared rather than left showing a stale value from before one of the drivers was
+        // blanked - otherwise clearing both drivers then retyping only one leaves the derived
+        // field frozen on its pre-clear value.
         if (derived === 'time') {
-            if (pace !== null && dist !== null) setTimeStr(formatTime(pace * dist));
+            setTimeStr(pace !== null && dist !== null ? formatTime(pace * dist) : '');
         } else if (derived === 'pace') {
-            if (time !== null && dist !== null) setPaceStr(formatPace(time / dist));
+            setPaceStr(time !== null && dist !== null ? formatPace(time / dist) : '');
         } else {
-            if (pace !== null && time !== null) setDistanceStr((time / pace).toFixed(2));
+            setDistanceStr(pace !== null && time !== null ? (time / pace).toFixed(2) : '');
         }
     }, []);
 
