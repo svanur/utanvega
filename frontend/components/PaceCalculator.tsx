@@ -12,6 +12,43 @@ import { estimateDurationMinutes } from '../utils/estimateDuration';
 import TimeSlider from './TimeSlider';
 
 type Field = 'pace' | 'distance' | 'time';
+type Touched = Record<Field, boolean>;
+
+const ALL_FIELDS: Field[] = ['pace', 'distance', 'time'];
+
+// Stickiness order used only as a tie-breaker in promoteDriver() below -
+// pace and distance are the fields runners most commonly treat as "givens",
+// time is the one most commonly solved for.
+const DRIVER_PRIORITY: Record<Field, number> = { pace: 0, distance: 1, time: 2 };
+
+const DEFAULT_DRIVERS: [Field, Field] = ['pace', 'distance'];
+const DEFAULT_TOUCHED: Touched = { pace: false, distance: false, time: false };
+
+/** The one field *not* in the driver pair - the one compute() will overwrite. */
+function derivedFieldOf(drivers: [Field, Field]): Field {
+    return ALL_FIELDS.find(f => !drivers.includes(f))!;
+}
+
+/**
+ * Decide the new driver pair when `field` is edited directly (text field,
+ * slider, or stepper). If `field` is already a driver, nothing changes - the
+ * same field keeps getting recomputed. Otherwise `field` is the current
+ * *derived* field being promoted into the pair, so one of the two existing
+ * drivers has to be evicted (and becomes the new derived field):
+ * - a driver the user has never actually typed a value into (still just the
+ *   initial default placeholder) is evicted first, since it was never really
+ *   "driving" anything;
+ * - if both current drivers hold real, user-entered values, fall back to the
+ *   fixed stickiness order above (pace > distance > time).
+ */
+function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched): [Field, Field] {
+    if (drivers.includes(field)) return drivers;
+    const [a, b] = drivers;
+    const evict = touched[a] !== touched[b]
+        ? (touched[a] ? b : a)
+        : (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a);
+    return [evict === a ? b : a, field];
+}
 
 // Parse "mm:ss" or "h:mm:ss" or plain minutes to total minutes
 function parseTime(val: string): number | null {
@@ -102,6 +139,12 @@ export default function PaceCalculator() {
     });
     const [unit, setUnit] = useState<'km' | 'mi'>(() => (searchParams.get('unit') as 'km' | 'mi') ?? 'km');
 
+    // Which two fields are currently treated as inputs ("drivers"); the third
+    // is always the one compute() derives. See promoteDriver() for how a
+    // direct edit moves a field into this pair.
+    const [drivers, setDrivers] = useState<[Field, Field]>(DEFAULT_DRIVERS);
+    const [touched, setTouched] = useState<Touched>(DEFAULT_TOUCHED);
+
     // Trail adjustments
     const [trailOpen, setTrailOpen] = useState(false);
     const [elevGainStr, setElevGainStr] = useState('');
@@ -137,46 +180,74 @@ export default function PaceCalculator() {
         }, { replace: true });
     }, [paceStr, distanceStr, timeStr, unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const compute = useCallback((changed: Field, pVal: string, dVal: string, tVal: string) => {
+    // Recomputes whichever field is `derived` from the other two - which
+    // field that is comes from the driver pair, not from which values
+    // happen to be non-null (see promoteDriver() for how the pair updates).
+    const compute = useCallback((derived: Field, pVal: string, dVal: string, tVal: string) => {
         const pace = parseTime(pVal);
         const dist = parseDecimal(dVal) || null;
         const time = parseTime(tVal);
 
-        if (changed === 'time' || changed === 'pace') {
-            // Compute the missing one
-            if (pace !== null && dist !== null && changed !== 'time') {
-                const result = pace * dist;
-                setTimeStr(formatTime(result));
-            } else if (time !== null && dist !== null && changed !== 'pace') {
-                const result = time / dist;
-                setPaceStr(formatPace(result));
-            } else if (pace !== null && time !== null) {
-                const result = time / pace;
-                setDistanceStr(result.toFixed(2));
-            }
+        if (derived === 'time') {
+            if (pace !== null && dist !== null) setTimeStr(formatTime(pace * dist));
+        } else if (derived === 'pace') {
+            if (time !== null && dist !== null) setPaceStr(formatPace(time / dist));
         } else {
-            // distance changed
-            if (pace !== null && dist !== null) {
-                setTimeStr(formatTime(pace * dist));
-            } else if (time !== null && dist !== null) {
-                setPaceStr(formatPace(time / dist));
-            }
+            if (pace !== null && time !== null) setDistanceStr((time / pace).toFixed(2));
         }
     }, []);
 
+    // Promotes `field` into the driver pair (see promoteDriver()) based on its new value `val`,
+    // and keeps `touched` in sync with whether that value is real or blank. Returns the
+    // resulting pair so the caller can compute() the right derived field.
+    //
+    // #2106 review: touched[field] used to only ever get set to true, never back to false when
+    // the field was cleared - so a blanked field kept outranking a real-valued one in
+    // promoteDriver()'s tie-break, permanently blocking recompute. `touched` must track the
+    // field's *current* blank/non-blank state, not just "was ever edited".
+    const promote = (field: Field, val: string): [Field, Field] => {
+        const isBlank = val.trim() === '';
+        const nextTouched: Touched = touched[field] === !isBlank ? touched : { ...touched, [field]: !isBlank };
+
+        let nextDrivers = drivers;
+        if (isBlank) {
+            if (drivers.includes(field)) {
+                // `field` was a real driver but just got cleared - it isn't actually driving
+                // anything anymore, so hand its slot back to whatever was being derived before.
+                const other = drivers[0] === field ? drivers[1] : drivers[0];
+                nextDrivers = [other, derivedFieldOf(drivers)];
+            }
+            // else: `field` was already the derived slot - clearing it doesn't change who drives.
+        } else {
+            nextDrivers = promoteDriver(field, drivers, nextTouched);
+        }
+
+        if (nextTouched !== touched) setTouched(nextTouched);
+        if (nextDrivers !== drivers) setDrivers(nextDrivers);
+        return nextDrivers;
+    };
+
     const handlePaceChange = (val: string) => {
         setPaceStr(val);
-        compute('pace', val, distanceStr, timeStr);
+        const nextDrivers = promote('pace', val);
+        const derived = derivedFieldOf(nextDrivers);
+        // Never recompute the field the user is actively typing into - e.g. clearing Pace
+        // demotes it to the derived slot, but it should stay blank until something else changes.
+        if (derived !== 'pace') compute(derived, val, distanceStr, timeStr);
     };
 
     const handleDistanceChange = (val: string) => {
         setDistanceStr(val);
-        compute('distance', paceStr, val, timeStr);
+        const nextDrivers = promote('distance', val);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'distance') compute(derived, paceStr, val, timeStr);
     };
 
     const handleTimeChange = (val: string) => {
         setTimeStr(val);
-        compute('time', paceStr, distanceStr, val);
+        const nextDrivers = promote('time', val);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'time') compute(derived, paceStr, distanceStr, val);
     };
 
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
@@ -198,17 +269,29 @@ export default function PaceCalculator() {
         const d = unit === 'mi' ? km / MI_TO_KM : km;
         const dStr = d % 1 === 0 ? d.toString() : d.toFixed(2);
         setDistanceStr(dStr);
-        compute('distance', paceStr, dStr, timeStr);
+        const nextDrivers = promote('distance', dStr);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'distance') compute(derived, paceStr, dStr, timeStr);
     };
 
     const applyExample = (pace: string, distance: string, time: string) => {
         setPaceStr(pace);
         setDistanceStr(distance);
         setTimeStr(time);
-        // Pass a filled field as `changed` so compute knows which value to derive
-        if (!pace)     compute('distance', pace,     distance, time);
-        else if (!time)     compute('pace',     pace,     distance, time);
-        else           compute('time',     pace,     distance, time);
+        // Each example always leaves exactly one field blank - the two
+        // filled fields are the given inputs, the blank one is derived.
+        // Set the driver pair explicitly from that rather than promoting
+        // one field at a time, since all three fields change together here.
+        const nextDrivers: [Field, Field] = !pace ? ['distance', 'time']
+            : !time ? ['pace', 'distance']
+            : ['pace', 'time'];
+        setDrivers(nextDrivers);
+        setTouched({
+            pace: nextDrivers.includes('pace'),
+            distance: nextDrivers.includes('distance'),
+            time: nextDrivers.includes('time'),
+        });
+        compute(derivedFieldOf(nextDrivers), pace, distance, time);
     };
 
     const handleTrailSelect = (_: unknown, trail: TrailOption | null) => {
@@ -238,6 +321,13 @@ export default function PaceCalculator() {
 
         if (gain > 0) setTrailOpen(true);
 
+        // Distance (from the trail) and time (estimated below) are the given
+        // inputs here; pace is always the derived display value. Set this
+        // explicitly rather than promoting one field at a time, since both
+        // distance and time are being filled together.
+        setDrivers(['distance', 'time']);
+        setTouched({ pace: false, distance: true, time: true });
+
         // Estimate time from distance + elevation + activity type
         const estMinutes = estimateDurationMinutes(trail.distance * 1000, trail.elevationGain, trail.activityType);
         if (estMinutes !== null) {
@@ -258,7 +348,9 @@ export default function PaceCalculator() {
         const stepped = Math.max(0.25, current + direction * (5 / 60)); // step by 5 seconds
         const newPace = formatPace(stepped);
         setPaceStr(newPace);
-        compute('pace', newPace, distanceStr, timeStr);
+        const nextDrivers = promote('pace', newPace);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'pace') compute(derived, newPace, distanceStr, timeStr);
     };
 
     const stepDistance = (direction: 1 | -1) => {
@@ -266,7 +358,9 @@ export default function PaceCalculator() {
         const stepped = Math.max(0, current + direction);
         const newDist = stepped % 1 === 0 ? stepped.toString() : stepped.toFixed(2);
         setDistanceStr(newDist);
-        compute('distance', paceStr, newDist, timeStr);
+        const nextDrivers = promote('distance', newDist);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'distance') compute(derived, paceStr, newDist, timeStr);
     };
 
     const stepTime = (direction: 1 | -1) => {
@@ -274,7 +368,9 @@ export default function PaceCalculator() {
         const stepped = Math.max(1, current + direction); // step by 1 minute
         const newTime = formatTime(stepped);
         setTimeStr(newTime);
-        compute('time', paceStr, distanceStr, newTime);
+        const nextDrivers = promote('time', newTime);
+        const derived = derivedFieldOf(nextDrivers);
+        if (derived !== 'time') compute(derived, paceStr, distanceStr, newTime);
     };
 
     const stepElevation = (direction: 1 | -1) => {
@@ -336,6 +432,8 @@ export default function PaceCalculator() {
         setSelectedTrail(null);
         setTrailInputValue('');
         setTrailOpen(false);
+        setDrivers(DEFAULT_DRIVERS);
+        setTouched(DEFAULT_TOUCHED);
     };
 
     return (
@@ -391,10 +489,10 @@ export default function PaceCalculator() {
                             endAdornment: (
                                 <InputAdornment position="end">
                                     <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                        <IconButton size="small" onClick={() => stepPace(-1)} sx={{ p: 0 }}>
+                                        <IconButton data-testid="pace-step-up" size="small" onClick={() => stepPace(-1)} sx={{ p: 0 }}>
                                             <KeyboardArrowUp sx={{ fontSize: 18 }} />
                                         </IconButton>
-                                        <IconButton size="small" onClick={() => stepPace(1)} sx={{ p: 0 }}>
+                                        <IconButton data-testid="pace-step-down" size="small" onClick={() => stepPace(1)} sx={{ p: 0 }}>
                                             <KeyboardArrowDown sx={{ fontSize: 18 }} />
                                         </IconButton>
                                     </Box>
@@ -454,10 +552,10 @@ export default function PaceCalculator() {
                                 endAdornment: (
                                     <InputAdornment position="end">
                                         <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                            <IconButton size="small" onClick={() => stepDistance(1)} sx={{ p: 0 }}>
+                                            <IconButton data-testid="distance-step-up" size="small" onClick={() => stepDistance(1)} sx={{ p: 0 }}>
                                                 <KeyboardArrowUp sx={{ fontSize: 18 }} />
                                             </IconButton>
-                                            <IconButton size="small" onClick={() => stepDistance(-1)} sx={{ p: 0 }}>
+                                            <IconButton data-testid="distance-step-down" size="small" onClick={() => stepDistance(-1)} sx={{ p: 0 }}>
                                                 <KeyboardArrowDown sx={{ fontSize: 18 }} />
                                             </IconButton>
                                         </Box>
@@ -490,10 +588,10 @@ export default function PaceCalculator() {
                             endAdornment: (
                                 <InputAdornment position="end">
                                     <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                        <IconButton size="small" onClick={() => stepTime(1)} sx={{ p: 0 }}>
+                                        <IconButton data-testid="time-step-up" size="small" onClick={() => stepTime(1)} sx={{ p: 0 }}>
                                             <KeyboardArrowUp sx={{ fontSize: 18 }} />
                                         </IconButton>
-                                        <IconButton size="small" onClick={() => stepTime(-1)} sx={{ p: 0 }}>
+                                        <IconButton data-testid="time-step-down" size="small" onClick={() => stepTime(-1)} sx={{ p: 0 }}>
                                             <KeyboardArrowDown sx={{ fontSize: 18 }} />
                                         </IconButton>
                                     </Box>

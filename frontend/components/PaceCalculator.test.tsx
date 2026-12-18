@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+//
+// #2105: compute() used to decide which field to recompute by checking which of pace/distance/time
+// were currently non-null, rather than tracking which field the user had actually just edited. That
+// meant moving the Time slider or stepper while Pace+Distance already held values silently
+// overwrote Pace instead of deriving Distance. These tests pin down the explicit "driver pair"
+// fix (promoteDriver()/compute() in PaceCalculator.tsx) against all five acceptance-criteria
+// scenarios from the issue.
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, fireEvent, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { ThemeProvider } from '@mui/material/styles';
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import en from '../i18n/en.json';
+import { createAppTheme } from '../theme';
+import PaceCalculator from './PaceCalculator';
+
+afterEach(cleanup);
+
+void i18n.use(initReactI18next).init({
+    resources: { en: { translation: en } },
+    lng: 'en',
+    fallbackLng: 'en',
+    interpolation: { escapeValue: false },
+});
+
+// The trail picker's Autocomplete only mounts once /api/v1/trails resolves with options -
+// stubbing fetch to resolve empty keeps the DOM (and slider render order) deterministic.
+beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: () => Promise.resolve([]) }));
+});
+
+function renderCalc() {
+    const theme = createAppTheme('light');
+    return render(
+        <MemoryRouter initialEntries={['/tools/pace-calculator']}>
+            <ThemeProvider theme={theme}>
+                <PaceCalculator />
+            </ThemeProvider>
+        </MemoryRouter>
+    );
+}
+
+// TimeSlider renders an MUI <Slider>, whose actual value lives on a visually-hidden
+// <input type="range"> (its onChange is what calls handleTimeChange/handlePaceChange) - firing a
+// 'change' event on that input is the realistic equivalent of dragging the slider thumb.
+function timeSliderRangeInput(container: HTMLElement): HTMLInputElement {
+    // Two <Slider>s exist in render order - pace's first, time's second.
+    return container.querySelectorAll('input[type="range"]')[1] as HTMLInputElement;
+}
+
+const paceField = () => screen.getByLabelText(/^Pace/) as HTMLInputElement;
+const distanceField = () => screen.getByLabelText(/^Distance/) as HTMLInputElement;
+const timeField = () => screen.getByLabelText('Time') as HTMLInputElement;
+
+describe('PaceCalculator driver-pair recompute (#2105)', () => {
+    it('AC1: moving the Time slider recomputes Distance, not Pace, when Pace+Distance already hold values', () => {
+        const { container } = renderCalc();
+        fireEvent.change(paceField(), { target: { value: '4:20' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('43:20'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(timeSliderRangeInput(container), { target: { value: '3000' } }); // -> "50:00"
+
+        expect(paceField().value).toBe('4:20'); // untouched
+        expect(timeField().value).toBe('50:00');
+        expect(distanceField().value).not.toBe('10'); // recomputed, not Pace
+    });
+
+    it('AC2: clicking the Time stepper arrow recomputes Distance too, not just the slider', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '4:20' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+
+        fireEvent.click(screen.getByTestId('time-step-up'));
+
+        expect(paceField().value).toBe('4:20'); // untouched
+        expect(distanceField().value).not.toBe('10'); // recomputed, not Pace
+    });
+
+    it('AC3: editing Pace directly recomputes Time and leaves Distance unchanged, when Distance+Time already hold values', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        fireEvent.change(timeField(), { target: { value: '1:00:00' } });
+
+        fireEvent.change(paceField(), { target: { value: '4:00' } });
+
+        expect(distanceField().value).toBe('10'); // untouched
+        expect(timeField().value).not.toBe('1:00:00'); // recomputed, not Distance
+    });
+
+    it('AC4: editing Distance directly recomputes Time (existing behavior, unregressed), when Pace+Time already hold values', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:30' } });
+        fireEvent.change(timeField(), { target: { value: '1:00:00' } });
+
+        fireEvent.change(distanceField(), { target: { value: '12' } });
+
+        expect(paceField().value).toBe('5:30'); // untouched
+        expect(timeField().value).not.toBe('1:00:00'); // recomputed
+    });
+
+    it('AC5: after Reset, the driver pair behaves as on a fresh load - no leftover driver state from before the reset', () => {
+        renderCalc();
+        // Reach the exact same end state as AC3 above (all three fields directly edited, Pace
+        // last), then reset.
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        fireEvent.change(timeField(), { target: { value: '1:00:00' } });
+        fireEvent.change(paceField(), { target: { value: '4:00' } });
+
+        fireEvent.click(screen.getByTitle('Reset'));
+        expect(paceField().value).toBe('');
+        expect(distanceField().value).toBe('');
+        expect(timeField().value).toBe('');
+
+        // Same two edits a truly-fresh mount would receive: Distance then Time, Pace never
+        // touched directly. On a fresh load this auto-derives Pace (10km in 1h = 6:00/km) - if
+        // Reset left the old driver pair/touched bookkeeping behind, Pace would stay empty
+        // instead, because the leftover state would try to derive Distance (already filled)
+        // from an empty Pace instead of deriving Pace from Distance+Time.
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        fireEvent.change(timeField(), { target: { value: '1:00:00' } });
+
+        expect(paceField().value).toBe('6:00');
+    });
+
+    // #2106 review (round 1): touched[field] only ever latched to true, never back to false when
+    // the field was cleared - so a blanked Pace kept outranking real-valued Time in
+    // promoteDriver()'s tie-break, permanently blocking recompute on the next edit.
+    it('clearing Pace then retyping Distance recomputes Pace from Distance+Time, not stuck blank', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '4:20' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('43:20'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(paceField(), { target: { value: '' } });
+        expect(paceField().value).toBe(''); // cleared - nothing recomputes it yet
+        expect(timeField().value).toBe('43:20'); // untouched by the clear itself
+
+        fireEvent.change(distanceField(), { target: { value: '12' } });
+
+        // Distance+Time are the real inputs now (Time was never cleared) - Pace re-derives from
+        // them, matching pre-fix behavior. Before the touched-reset fix, Pace stayed permanently
+        // blank here and nothing recomputed at all.
+        expect(paceField().value).toBe('3:37');
+        expect(timeField().value).toBe('43:20'); // still a real input, not derived
+    });
+});
