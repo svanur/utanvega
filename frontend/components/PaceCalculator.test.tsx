@@ -169,4 +169,39 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(paceField().value).toBe('');
         expect(timeField().value).toBe('');
     });
+
+    // #2109: #2108's fix for #2107 blanked the derived field on *any* parseTime/parseDecimal
+    // failure of either driver, not specifically on "driver is empty" - so a driver holding a
+    // transiently-unparseable non-empty string (mid-keystroke) flashed the other, untouched
+    // field blank too. Note: a literal lone ":" actually parses to 0 (Number('') === 0), so this
+    // uses "1:2:3:4" - four ':'-separated segments fall through every branch in parseTime() and
+    // return null - as a non-blank value parseTime() genuinely can't parse, standing in for the
+    // issue's mid-edit example.
+    it('#2109: a driver holding a non-empty but transiently-unparseable value does not blank the other, untouched derived field', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('50:00'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(paceField(), { target: { value: '1:2:3:4' } }); // non-blank, unparseable
+
+        expect(distanceField().value).toBe('10'); // untouched
+        expect(timeField().value).toBe('50:00'); // not blanked - Distance is still untouched and valid
+    });
+
+    // #2109 regression guard: the already-merged #2107/#2108 fix (genuinely empty driver blanks
+    // the derived field) must still hold after the above change.
+    it('#2109: a driver that is genuinely empty still blanks the derived field (no regression on #2107/#2108)', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('50:00'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(paceField(), { target: { value: '' } });
+        fireEvent.change(distanceField(), { target: { value: '' } });
+        fireEvent.change(distanceField(), { target: { value: '8' } });
+
+        expect(paceField().value).toBe('');
+        expect(timeField().value).toBe(''); // Pace is genuinely empty - Time still blanks
+    });
 });
