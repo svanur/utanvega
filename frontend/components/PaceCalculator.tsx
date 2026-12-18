@@ -184,20 +184,32 @@ export default function PaceCalculator() {
     // field that is comes from the driver pair, not from which values
     // happen to be non-null (see promoteDriver() for how the pair updates).
     const compute = useCallback((derived: Field, pVal: string, dVal: string, tVal: string) => {
+        // #2109: blank-detection has to match the convention promote() already uses
+        // (val.trim() === '') rather than "parseTime/parseDecimal returned null" - a driver can be
+        // non-blank yet transiently unparseable while the user is still mid-keystroke (e.g. an
+        // extra ':' typed into Pace), and that must NOT blank the other, untouched field below.
+        const paceBlank = pVal.trim() === '';
+        const distBlank = dVal.trim() === '';
+        const timeBlank = tVal.trim() === '';
+
         const pace = parseTime(pVal);
         const dist = parseDecimal(dVal) || null;
         const time = parseTime(tVal);
 
-        // #2107: when the two required inputs aren't both present, the derived field must be
-        // cleared rather than left showing a stale value from before one of the drivers was
-        // blanked - otherwise clearing both drivers then retyping only one leaves the derived
-        // field frozen on its pre-clear value.
+        // #2107: when a required driver is genuinely empty, the derived field must be cleared
+        // rather than left showing a stale value from before it was blanked - otherwise clearing
+        // both drivers then retyping only one leaves the derived field frozen on its pre-clear
+        // value. #2109: but if both drivers are non-blank and one is merely mid-edit and not yet
+        // parseable, leave the derived field as-is instead of flashing it blank.
         if (derived === 'time') {
-            setTimeStr(pace !== null && dist !== null ? formatTime(pace * dist) : '');
+            if (paceBlank || distBlank) setTimeStr('');
+            else if (pace !== null && dist !== null) setTimeStr(formatTime(pace * dist));
         } else if (derived === 'pace') {
-            setPaceStr(time !== null && dist !== null ? formatPace(time / dist) : '');
+            if (timeBlank || distBlank) setPaceStr('');
+            else if (time !== null && dist !== null) setPaceStr(formatPace(time / dist));
         } else {
-            setDistanceStr(pace !== null && time !== null ? (time / pace).toFixed(2) : '');
+            if (paceBlank || timeBlank) setDistanceStr('');
+            else if (pace !== null && time !== null) setDistanceStr((time / pace).toFixed(2));
         }
     }, []);
 
