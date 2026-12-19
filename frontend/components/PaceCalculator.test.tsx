@@ -235,4 +235,27 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(paceField().value).toBe('');
         expect(distanceField().value).toBe('');
     });
+
+    // #2112: compute()'s dist computation used `parseDecimal(x) || null`, which collapses a
+    // literal "0" distance to null because 0 is falsy - indistinguishable from an absent/
+    // unparseable value. That blanked Time even though Distance "0" and Pace are both genuinely
+    // present.
+    it('#2112: a literal "0" distance is treated as present, not absent', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '0' } });
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+
+        expect(timeField().value).toBe('0:00');
+    });
+
+    // #2112 follow-up: once dist === 0 survives parseDistance() as non-null, the 'pace' branch's
+    // `time / dist` divides by zero instead of blanking - must stay blank, not "Infinity:NaN"/
+    // "NaN:NaN".
+    it('#2112: Distance "0" with Time entered leaves Pace blank, not a divide-by-zero artifact', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '0' } });
+        fireEvent.change(timeField(), { target: { value: '30:00' } }); // promotes Distance+Time to drivers, Pace derived
+
+        expect(paceField().value).toBe('');
+    });
 });
