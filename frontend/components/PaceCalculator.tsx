@@ -39,14 +39,29 @@ function derivedFieldOf(drivers: [Field, Field]): Field {
  *   initial default placeholder) is evicted first, since it was never really
  *   "driving" anything;
  * - if both current drivers hold real, user-entered values, fall back to the
- *   fixed stickiness order above (pace > distance > time).
+ *   fixed stickiness order above (pace > distance > time);
+ * - #2114: if *neither* current driver holds a real, user-entered value (both
+ *   untouched - e.g. one was just blanked by the user, the other has never
+ *   been more than a frozen, auto-derived display per #2110), DRIVER_PRIORITY
+ *   alone must not decide, or the stickiest field (pace) wins by construction
+ *   regardless of which one is actually stale. Evict whichever of the two is
+ *   currently non-blank instead - that's the leftover/frozen one - and keep
+ *   the one the user just blanked, so compute() blanks the derived field from
+ *   it rather than silently deriving a real-looking value off the stale one.
+ *   Only fall back to DRIVER_PRIORITY again if blankness doesn't distinguish
+ *   them either (both blank, e.g. on first load).
  */
-function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched): [Field, Field] {
+function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched, values: Record<Field, string>): [Field, Field] {
     if (drivers.includes(field)) return drivers;
     const [a, b] = drivers;
+    const isBlank = (f: Field) => values[f].trim() === '';
     const evict = touched[a] !== touched[b]
         ? (touched[a] ? b : a)
-        : (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a);
+        : touched[a]
+            ? (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a)
+            : (isBlank(a) !== isBlank(b)
+                ? (isBlank(a) ? b : a)
+                : (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a));
     return [evict === a ? b : a, field];
 }
 
@@ -248,7 +263,10 @@ export default function PaceCalculator() {
             }
             // else: `field` was already the derived slot - clearing it doesn't change who drives.
         } else {
-            nextDrivers = promoteDriver(field, drivers, nextTouched);
+            // #2114: the two *current* drivers are, by definition, never `field` itself, so
+            // reading their live values off state (rather than `val`) here is safe - neither has
+            // changed this render.
+            nextDrivers = promoteDriver(field, drivers, nextTouched, { pace: paceStr, distance: distanceStr, time: timeStr });
         }
 
         if (nextTouched !== touched) setTouched(nextTouched);
