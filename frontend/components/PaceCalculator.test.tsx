@@ -258,4 +258,30 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
 
         expect(paceField().value).toBe('');
     });
+
+    // #2114 (PR #2113 round-1 review): touched[field] only ever updates for the field being
+    // edited/cleared itself - when a driver is cleared, promote()'s isBlank branch hands its slot
+    // back to whatever was currently derived (here, Pace - frozen at a value it was never directly
+    // typed into, per #2110) without re-examining that field at all. Pace (touched: false the whole
+    // time, same as Distance right after being cleared) then wins promoteDriver()'s tie-break purely
+    // on DRIVER_PRIORITY, silently re-entering the driver pair and feeding its stale value into
+    // Distance - even though Distance+Time are the only fields the user has actually touched in
+    // this entire sequence.
+    it('#2114: a frozen, never-directly-typed Pace is not silently reused as a driver when Distance and Time are cleared and retyped', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        fireEvent.change(timeField(), { target: { value: '50:00' } });
+        expect(paceField().value).toBe('5:00'); // auto-derived, never typed directly - sanity check on the setup
+
+        fireEvent.change(distanceField(), { target: { value: '' } });
+        fireEvent.change(timeField(), { target: { value: '' } });
+        expect(paceField().value).toBe('5:00'); // #2110: stays frozen, does not blank - not what's under test here
+
+        fireEvent.change(timeField(), { target: { value: '20:00' } });
+
+        // Distance must not come back as "4.00" (20:00 / 5:00/km) - the stale, never-touched Pace
+        // must not be treated as a real driver just because it's non-blank and lowest-priority.
+        expect(distanceField().value).not.toBe('4.00');
+        expect(distanceField().value).toBe('');
+    });
 });
