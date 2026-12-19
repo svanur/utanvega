@@ -100,6 +100,13 @@ const FT_TO_M = 0.3048;
 /** Accept both '.' and ',' as decimal separator (common on Icelandic/European keyboards). */
 const parseDecimal = (s: string): number => parseFloat(s.replace(',', '.'));
 
+// #2112: `parseDecimal(x) || null` treats a literal "0" distance the same as an unparseable/absent
+// one, because 0 is falsy. Check NaN explicitly so a genuine 0 survives as a present value.
+const parseDistance = (s: string): number | null => {
+    const n = parseDecimal(s);
+    return isNaN(n) ? null : n;
+};
+
 type TerrainType = 'road' | 'gravel' | 'trail' | 'technical';
 
 const TERRAIN_FACTORS: Record<TerrainType, number> = {
@@ -193,7 +200,7 @@ export default function PaceCalculator() {
         const timeBlank = tVal.trim() === '';
 
         const pace = parseTime(pVal);
-        const dist = parseDecimal(dVal) || null;
+        const dist = parseDistance(dVal);
         const time = parseTime(tVal);
 
         // #2107: when a required driver is genuinely empty, the derived field must be cleared
@@ -269,7 +276,7 @@ export default function PaceCalculator() {
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
         if (!newUnit) return;
         const pace = parseTime(paceStr);
-        const dist = parseDecimal(distanceStr) || null;
+        const dist = parseDistance(distanceStr);
 
         if (newUnit === 'mi' && unit === 'km') {
             if (dist) setDistanceStr((dist / MI_TO_KM).toFixed(2));
@@ -399,7 +406,7 @@ export default function PaceCalculator() {
     // Trail-adjusted time calculation
     const trailAdjusted = useMemo(() => {
         const flatTime = parseTime(timeStr);
-        const dist = parseDecimal(distanceStr) || null;
+        const dist = parseDistance(distanceStr);
         const elevGain = parseInt(elevGainStr) || 0;
         const elevGainMeters = unit === 'mi' ? elevGain * FT_TO_M : elevGain;
 
@@ -424,7 +431,7 @@ export default function PaceCalculator() {
 
     // Computed splits display
     const pace = parseTime(paceStr);
-    const dist = parseDecimal(distanceStr) || null;
+    const dist = parseDistance(distanceStr);
     const splits: { label: string; time: string }[] = [];
     if (pace && dist && dist > 1) {
         const marathonKm = unit === 'mi' ? 42.195 / MI_TO_KM : 42.195;
