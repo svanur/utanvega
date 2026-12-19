@@ -303,10 +303,12 @@ export default function PaceCalculator() {
         const dist = parseDistance(distanceStr);
 
         if (newUnit === 'mi' && unit === 'km') {
-            if (dist) setDistanceStr((dist / MI_TO_KM).toFixed(2));
+            // #2116: `if (dist)` treated a literal 0 distance the same as absent, skipping the
+            // conversion - dist === 0 is a real value here (see parseDistance()) and must convert too.
+            if (dist !== null) setDistanceStr((dist / MI_TO_KM).toFixed(2));
             if (pace) setPaceStr(formatPace(pace * MI_TO_KM));
         } else if (newUnit === 'km' && unit === 'mi') {
-            if (dist) setDistanceStr((dist * MI_TO_KM).toFixed(2));
+            if (dist !== null) setDistanceStr((dist * MI_TO_KM).toFixed(2));
             if (pace) setPaceStr(formatPace(pace / MI_TO_KM));
         }
         setUnit(newUnit);
@@ -434,7 +436,11 @@ export default function PaceCalculator() {
         const elevGain = parseInt(elevGainStr) || 0;
         const elevGainMeters = unit === 'mi' ? elevGain * FT_TO_M : elevGain;
 
-        if (!flatTime || !dist) return null;
+        // #2116: `!dist` collapsed a literal 0 distance back to "absent", the same bug fixed in
+        // compute() by #2112. Use an explicit null-check so dist === 0 proceeds...
+        if (!flatTime || dist === null) return null;
+        // ...but bail out here instead, before adjustedTime / dist below can divide by zero.
+        if (dist === 0) return null;
 
         const terrainFactor = TERRAIN_FACTORS[terrain];
         const climbMinutes = (elevGainMeters / 100) * CLIMB_FACTOR;

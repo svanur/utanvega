@@ -284,4 +284,39 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(distanceField().value).not.toBe('4.00');
         expect(distanceField().value).toBe('');
     });
+
+    // #2116: handleUnitToggle used `if (dist)` on a value already produced by parseDistance() -
+    // collapsing a literal 0 distance back to "skip the conversion", the same truthy-check bug
+    // #2112 fixed in compute() itself. Distance "0" must still go through setDistanceStr() when
+    // the unit toggles, even though the converted value is also "0".
+    it('#2116: toggling km/mi with Distance "0" and Pace filled still updates the Distance field', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '0' } });
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        expect(distanceField().value).toBe('0');
+
+        fireEvent.click(screen.getByRole('button', { name: 'mi' }));
+
+        // 0 / MI_TO_KM still formats to "0.00" - the point is setDistanceStr ran at all, not that
+        // the number changed.
+        expect(distanceField().value).toBe('0.00');
+    });
+
+    // #2116: trailAdjusted's guard `if (!flatTime || !dist) return null` collapsed Distance "0"
+    // to "absent" too, so Time+Distance "0" never showed a trail-adjusted result - and a naive
+    // fix of just loosening the guard to `dist === null` would divide adjustedTime by 0 at
+    // `adjustedTime / dist`. Confirms neither the throw nor the Infinity/NaN artifact happens.
+    it('#2116: Distance "0" with Time and elevation gain filled does not throw or render Infinity/NaN', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '0' } });
+        fireEvent.change(timeField(), { target: { value: '30:00' } }); // promotes Distance+Time to drivers
+
+        fireEvent.click(screen.getByText('Trail Adjustments')); // expand the trail-adjustments panel
+        fireEvent.change(screen.getByLabelText(/^Elevation Gain/), { target: { value: '500' } });
+
+        expect(screen.queryByText(/Infinity/)).toBeNull();
+        expect(screen.queryByText(/NaN/)).toBeNull();
+        // dist === 0 bails out before the adjusted-result box renders at all.
+        expect(screen.queryByText(/Adjusted (Time|Pace)/)).toBeNull();
+    });
 });
