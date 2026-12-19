@@ -7,6 +7,19 @@ import { initReactI18next } from 'react-i18next';
 import en from '../i18n/en.json';
 import SendTipButton from './SendTipButton';
 
+// #2123: html2canvas(document.body, ...) is real and unmocked by default, which is CPU/DOM-heavy
+// under jsdom (SendTipButton.tsx:45-58, 81-91) — not worth exercising for real in a unit test, and
+// it was serializing the whole 62-file suite (vitest.config.ts's now-removed `fileParallelism:
+// false`) to avoid cross-file CPU contention tipping it over vitest's default testTimeout. Stubbed
+// the same way og-image.test.ts stubs @vercel/og's ImageResponse: swap the real rasterizer for a
+// trivial resolved value, since only the state transitions around capture (not pixel output)
+// are under test here.
+vi.mock('html2canvas', () => ({
+    default: vi.fn().mockResolvedValue({
+        toDataURL: () => 'data:image/jpeg;base64,mockScreenshot',
+    }),
+}));
+
 // Mirrors EventTrailLegend.test.tsx's setup — real i18next so t(...) interpolates for real.
 afterEach(cleanup);
 void i18n.use(initReactI18next).init({
