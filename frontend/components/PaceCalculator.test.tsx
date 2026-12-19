@@ -259,6 +259,18 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(paceField().value).toBe('');
     });
 
+    // #2117 (PR #2115 round-2 review): symmetric to the dist === 0 guard above - a literal "0:00"
+    // Pace survives parseTime() as non-null too, so the 'distance' branch's `time / pace` divides
+    // by zero the same way the 'pace' branch's `time / dist` does. Must stay blank, not
+    // "Infinity.00"/"NaN.00".
+    it('#2117: Pace "0:00" with Time entered leaves Distance blank, not a divide-by-zero artifact', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '0:00' } });
+        fireEvent.change(timeField(), { target: { value: '30:00' } }); // promotes Pace+Time to drivers, Distance derived
+
+        expect(distanceField().value).toBe('');
+    });
+
     // #2114 (PR #2113 round-1 review): touched[field] only ever updates for the field being
     // edited/cleared itself - when a driver is cleared, promote()'s isBlank branch hands its slot
     // back to whatever was currently derived (here, Pace - frozen at a value it was never directly
