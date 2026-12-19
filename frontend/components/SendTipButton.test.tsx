@@ -14,11 +14,17 @@ import SendTipButton from './SendTipButton';
 // the same way og-image.test.ts stubs @vercel/og's ImageResponse: swap the real rasterizer for a
 // trivial resolved value, since only the state transitions around capture (not pixel output)
 // are under test here.
-vi.mock('html2canvas', () => ({
-    default: vi.fn().mockResolvedValue({
+//
+// vi.mock() factories are hoisted above every other statement in this file (og-image.test.ts's
+// comment explains why), so the mock fn itself is exposed via vi.hoisted — this lets the
+// "mock actually intercepts" test below assert directly on call count/args, rather than only
+// inferring interception indirectly from the screenshot preview's src.
+const { mockHtml2Canvas } = vi.hoisted(() => ({
+    mockHtml2Canvas: vi.fn().mockResolvedValue({
         toDataURL: () => 'data:image/jpeg;base64,mockScreenshot',
     }),
 }));
+vi.mock('html2canvas', () => ({ default: mockHtml2Canvas }));
 
 // Mirrors EventTrailLegend.test.tsx's setup — real i18next so t(...) interpolates for real.
 afterEach(cleanup);
@@ -124,6 +130,37 @@ describe('SendTipButton (#1928)', () => {
     const STEPS_LABEL = 'Steps to reproduce';
     const MODE_SIMPLE_NAME = 'Quick tip';
     const MODE_DETAILED_NAME = 'Detailed report';
+
+    // #2123 review round 1: the tester's blocking report was that the mock might not actually be
+    // intercepting (real html2canvas running against jsdom, with captureScreenshot's try/catch
+    // silently swallowing the resulting "not implemented" failure and returning null — a failure
+    // mode the other tests here can't distinguish from a working mock, since they never assert on
+    // screenshotDataUrl's actual content). This asserts directly on what the tester asked for:
+    // the mocked fn was called (not the real module), with the exact args captureScreenshot
+    // passes, its distinguishable stub return made it all the way into the rendered <img>, and no
+    // jsdom "not implemented" errors (which console.error, not throw) were logged along the way.
+    it('switching to detailed mode calls the mocked html2canvas, not the real one', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<SendTipButton type="event" />);
+
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        fireEvent.click(screen.getByRole('button', { name: MODE_DETAILED_NAME }));
+
+        const img = await screen.findByAltText('Page screenshot') as HTMLImageElement;
+        expect(img.src).toBe('data:image/jpeg;base64,mockScreenshot');
+        expect(mockHtml2Canvas).toHaveBeenCalledTimes(1);
+        expect(mockHtml2Canvas).toHaveBeenCalledWith(document.body, {
+            scale: 0.5,
+            useCORS: true,
+            logging: false,
+            allowTaint: true,
+        });
+        // The real html2canvas dist code calls window.scrollTo/getComputedStyle in ways jsdom
+        // reports as "not implemented" via console.error rather than a thrown exception — this
+        // is the tester's exact symptom, so its absence is the proof the real module never ran.
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+        consoleErrorSpy.mockRestore();
+    });
 
     it('inline: detailed mode persists across a send+close+reopen', async () => {
         render(<SendTipButton type="event" inline />);
