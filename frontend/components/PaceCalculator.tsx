@@ -213,10 +213,16 @@ export default function PaceCalculator() {
             else if (pace !== null && dist !== null) setTimeStr(formatTime(pace * dist));
         } else if (derived === 'pace') {
             if (timeBlank || distBlank) setPaceStr('');
-            else if (time !== null && dist !== null) setPaceStr(formatPace(time / dist));
+            // #2112 follow-up: dist === 0 is now a representable value (see parseDistance()), but
+            // dividing by it produces Infinity/NaN rather than a sane pace - blank instead.
+            else if (time !== null && dist !== null && dist !== 0) setPaceStr(formatPace(time / dist));
+            else if (dist === 0) setPaceStr('');
         } else {
             if (paceBlank || timeBlank) setDistanceStr('');
-            else if (pace !== null && time !== null) setDistanceStr((time / pace).toFixed(2));
+            // Symmetric guard: pace === 0 is reachable via literal "0:00" (see parseTime()), and
+            // time/pace would divide by zero the same way time/dist does above.
+            else if (pace !== null && time !== null && pace !== 0) setDistanceStr((time / pace).toFixed(2));
+            else if (pace === 0) setDistanceStr('');
         }
     }, []);
 

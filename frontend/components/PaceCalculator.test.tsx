@@ -247,4 +247,15 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
 
         expect(timeField().value).toBe('0:00');
     });
+
+    // #2112 follow-up: once dist === 0 survives parseDistance() as non-null, the 'pace' branch's
+    // `time / dist` divides by zero instead of blanking - must stay blank, not "Infinity:NaN"/
+    // "NaN:NaN".
+    it('#2112: Distance "0" with Time entered leaves Pace blank, not a divide-by-zero artifact', () => {
+        renderCalc();
+        fireEvent.change(distanceField(), { target: { value: '0' } });
+        fireEvent.change(timeField(), { target: { value: '30:00' } }); // promotes Distance+Time to drivers, Pace derived
+
+        expect(paceField().value).toBe('');
+    });
 });
