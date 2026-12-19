@@ -204,4 +204,35 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(paceField().value).toBe('');
         expect(timeField().value).toBe(''); // Pace is genuinely empty - Time still blanks
     });
+
+    // #2110: compute()'s three derived-field branches (time/pace/distance) are structurally
+    // identical, but #2107 only regression-tested the time-derived one. This is the
+    // distance-derived equivalent: Pace+Distance+Time, driven here by Pace+Time, must clear
+    // Distance rather than leave it stuck on its pre-clear value when both drivers are cleared
+    // and only one is retyped.
+    //
+    // Note: the equivalent pace-derived test (clearing Distance+Time, retyping only one, Pace
+    // should go blank) was attempted and dropped - Pace never blanks in that scenario. Pace is
+    // DRIVER_PRIORITY's stickiest field (priority 0, the lowest), so promoteDriver()'s tie-break
+    // can never evict it back into the derived role once it holds a real value; it stays frozen
+    // at its last value instead (verified empirically, holds across every clear-order/retype
+    // combination). That's the intentional "pace is a given" stickiness the priority list
+    // describes, not a bug, so no test is added for it here.
+    it('#2110: clearing both Pace and Time then retyping only Time leaves Distance blank, not stale', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '4:00' } });
+        fireEvent.change(timeField(), { target: { value: '40:00' } });
+        expect(distanceField().value).toBe('10.00'); // auto-derived, sanity check on the setup
+
+        fireEvent.change(paceField(), { target: { value: '' } });
+        fireEvent.change(timeField(), { target: { value: '' } });
+        expect(distanceField().value).toBe('10.00'); // clearing a driver alone doesn't recompute
+
+        fireEvent.change(timeField(), { target: { value: '20:00' } });
+
+        // Pace is still blank, so Distance can't be derived from Pace+Time yet - it must go
+        // blank rather than keep showing the pre-clear "10.00".
+        expect(paceField().value).toBe('');
+        expect(distanceField().value).toBe('');
+    });
 });
