@@ -86,6 +86,16 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
     // .then() check whether it's still the most recent capture before touching state — a ref
     // (not state) because bumping it must never itself trigger a re-render or re-run this effect.
     const captureGenerationRef = useRef(0);
+    // #2131: captureScreenshot() can still be in flight when the component unmounts (user
+    // navigates away mid-capture) — its eventual .then() must not call setState on an unmounted
+    // component. A ref (not state) so flipping it never itself triggers a render or re-runs an
+    // effect; set true on mount, false on unmount, and checked by the capture .then() below.
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => { isMountedRef.current = false; };
+    }, []);
 
     function switchToDetailed() {
         setMode('detailed');
@@ -108,6 +118,9 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
             // close+reopen started a fresher one) must not clobber the fresher result once it
             // has already resolved — only the still-most-recent generation gets to write state.
             if (generation !== captureGenerationRef.current) return;
+            // #2131: the component may have unmounted while captureScreenshot() was in flight —
+            // guard each setState call separately, same as the generation check above.
+            if (!isMountedRef.current) return;
             setScreenshotDataUrl(dataUrl);
             // Guard against a race: handleSend can finish (status 'sending' -> 'sent') while this
             // capture is still in flight, since an inline mount or a close+reopen fires it without

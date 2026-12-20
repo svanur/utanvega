@@ -408,3 +408,48 @@ describe('SendTipButton (#2129)', () => {
             .toBe('data:image/jpeg;base64,secondFresh');
     });
 });
+
+// #2131: the capture effect's .then() checked captureGenerationRef (#2129) but nothing else —
+// if the component unmounts while captureScreenshot() is still in flight (user navigates away
+// mid-capture), its eventual resolution called setScreenshotDataUrl/setStatus on an unmounted
+// component, which React reports via a "set state on unmounted component" console.error. This
+// unmounts mid-capture, resolves afterward, and asserts neither that warning nor any thrown
+// error occurs.
+describe('SendTipButton (#2131)', () => {
+    const MODE_DETAILED_NAME = 'Detailed report';
+
+    beforeEach(() => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    });
+
+    it('unmounting while captureScreenshot() is in flight does not warn or throw on resolution', async () => {
+        mockHtml2Canvas.mockClear();
+
+        let resolveCapture!: (canvas: { toDataURL: () => string }) => void;
+        const pendingCapture = new Promise<{ toDataURL: () => string }>(resolve => { resolveCapture = resolve; });
+        mockHtml2Canvas.mockImplementationOnce(() => pendingCapture);
+
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { unmount } = render(<SendTipButton type="event" />);
+
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        fireEvent.click(screen.getByRole('button', { name: MODE_DETAILED_NAME }));
+        // captureScreenshot() awaits a dynamic import() before calling html2canvas, so the call
+        // lands a tick after the click, not synchronously within it.
+        await waitFor(() => expect(mockHtml2Canvas).toHaveBeenCalledTimes(1));
+        expect(screen.queryByAltText('Page screenshot')).toBeNull();
+
+        // Unmount while the capture is still unresolved — mirrors navigating away mid-capture.
+        unmount();
+
+        // Resolve after unmount. Without the isMountedRef guard, this would call
+        // setScreenshotDataUrl/setStatus on the unmounted component.
+        expect(() => resolveCapture({ toDataURL: () => 'data:image/jpeg;base64,tooLate' })).not.toThrow();
+        // Flush the .then() microtask so the (guarded) state-update attempt actually runs.
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+        consoleErrorSpy.mockRestore();
+    });
+});
