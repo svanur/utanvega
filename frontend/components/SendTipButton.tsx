@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
     Box, Button, ButtonBase, CircularProgress, Collapse, Dialog, DialogContent, DialogTitle,
     IconButton, TextField, Tooltip, Typography, Divider, MenuItem, Select, FormControl,
@@ -89,6 +89,25 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
             setStatus('idle');
         }
     }
+
+    // Inline mounts start directly in 'detailed' mode (see useState above), so they never go
+    // through switchToDetailed() and would otherwise show the detailed form with no screenshot
+    // to offer. Capture on mount instead, reusing screenshotTakenRef so this and a later
+    // switchToDetailed() call (unreachable for a true inline mount, but kept honest) can never
+    // double-capture.
+    useEffect(() => {
+        if (!inline || screenshotTakenRef.current) return;
+        screenshotTakenRef.current = true;
+        setStatus('capturing');
+        void captureScreenshot().then(dataUrl => {
+            setScreenshotDataUrl(dataUrl);
+            // Guard against a race: handleSend can finish (status 'sending' -> 'sent') while this
+            // capture is still in flight, since inline mounts fire it immediately without waiting
+            // for user input. Only fall back to 'idle' if nothing else has moved status on —
+            // otherwise this would clobber 'sent'/'sending'/'error' and hide the post-send UI.
+            setStatus(prev => (prev === 'capturing' ? 'idle' : prev));
+        });
+    }, [inline]);
 
     async function handleSend() {
         if (!message.trim()) return;
