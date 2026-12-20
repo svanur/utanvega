@@ -253,7 +253,7 @@ describe('SendTipButton (#1928)', () => {
         expect(screen.queryByLabelText(STEPS_LABEL)).toBeNull();
     });
 
-    it('detailed send+close+reopen: category/name/email persist, steps/message/screenshot reset', async () => {
+    it('detailed send+close+reopen: category/name/email persist, steps/message reset', async () => {
         render(<SendTipButton type="event" inline />);
 
         // MUI Select: open via mousedown on the combobox, pick the option from the listbox.
@@ -284,7 +284,70 @@ describe('SendTipButton (#1928)', () => {
         expect(reopenedEmail.value).toBe('jon@example.com');
         expect(reopenedMessage.value).toBe('');
         expect(reopenedSteps.value).toBe('');
-        // Screenshot state resets too: no preview image survives the close.
+        // #2127: the old screenshot is dropped on close (it's of the pre-close page state) and
+        // a fresh one is re-captured once the form reopens in the same 'detailed' mode it was
+        // in before — see the dedicated #2127 describe block below for the full cycle.
+        await screen.findByAltText('Page screenshot');
+    });
+});
+
+// #2127: switchToDetailed()'s old guard (`if (mode === 'detailed') return`) and the inline
+// mount effect's old `[inline]` deps both only fire on an actual mode *change* or a mount —
+// neither of which a close+reopen is, since #1928 made mode persist across it. So a reopened
+// detailed-mode form (either path) kept its screenshot cleared by handleClose() forever, with
+// nothing left to re-trigger capture. Both paths now share one capture effect keyed on a
+// screenshotTaken flag that handleClose() resets, so clearing it is itself the re-trigger.
+describe('SendTipButton (#2127)', () => {
+    const MODE_DETAILED_NAME = 'Detailed report';
+
+    beforeEach(() => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    });
+
+    it('non-inline: screenshot is re-captured after a send+close+reopen cycle', async () => {
+        mockHtml2Canvas.mockClear();
+        render(<SendTipButton type="event" />);
+
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        fireEvent.click(screen.getByRole('button', { name: MODE_DETAILED_NAME }));
+        await screen.findByAltText('Page screenshot');
+        expect(mockHtml2Canvas).toHaveBeenCalledTimes(1);
+
+        fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value: 'a tip' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+        await waitFor(() => expect(screen.getByText(SENT_MESSAGE)).not.toBeNull());
+
+        fireEvent.click(closeButton());
+        // Cleared immediately on close, same as the #1928 test above.
         expect(screen.queryByAltText('Page screenshot')).toBeNull();
+
+        // Reopen via the toggle button. Mode is already 'detailed' from before the close (per
+        // #1928), so re-clicking "Detailed report" isn't an option here — MUI's exclusive
+        // ToggleButtonGroup deselects (fires v=null) rather than re-firing the same value on a
+        // click of the already-selected button. The fix must not depend on that click happening.
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+
+        await screen.findByAltText('Page screenshot');
+        expect(mockHtml2Canvas).toHaveBeenCalledTimes(2);
+    });
+
+    it('inline: screenshot is re-captured after a send+close+reopen cycle', async () => {
+        mockHtml2Canvas.mockClear();
+        render(<SendTipButton type="event" inline />);
+
+        await screen.findByAltText('Page screenshot');
+        expect(mockHtml2Canvas).toHaveBeenCalledTimes(1);
+
+        fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value: 'first comment' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+        await waitFor(() => expect(screen.getByText(SENT_MESSAGE)).not.toBeNull());
+
+        fireEvent.click(closeButton());
+        // Inline never collapses (handleClose() does setOpen(inline), i.e. stays true) — this
+        // is the close+reopen for the inline path, with no separate reopen step to trigger.
+        expect(screen.queryByAltText('Page screenshot')).toBeNull();
+
+        await screen.findByAltText('Page screenshot');
+        expect(mockHtml2Canvas).toHaveBeenCalledTimes(2);
     });
 });
