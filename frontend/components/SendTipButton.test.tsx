@@ -453,3 +453,60 @@ describe('SendTipButton (#2131)', () => {
         consoleErrorSpy.mockRestore();
     });
 });
+
+// #2133: handleSend() had the same gap #2131 fixed in the capture effect's .then() — it awaited
+// fetch() but never checked isMountedRef before its post-await setStatus('sent')/setMessage('')
+// and setStatus('error') branches. If the component unmounts while that fetch is still in
+// flight (navigating away right after hitting Send), the eventual resolution/rejection called
+// setState on an unmounted component, which React reports via the same console.error as #2131.
+describe('SendTipButton (#2133)', () => {
+    it('unmounting while handleSend()\'s fetch is in flight does not warn or throw on resolve', async () => {
+        let resolveFetch!: (value: { ok: boolean }) => void;
+        const pendingFetch = new Promise<{ ok: boolean }>(resolve => { resolveFetch = resolve; });
+        vi.stubGlobal('fetch', vi.fn().mockReturnValue(pendingFetch));
+
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { unmount } = render(<SendTipButton type="event" />);
+
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value: 'unmount mid-send' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+        // Unmount while the fetch is still unresolved — mirrors navigating away right after Send.
+        unmount();
+
+        // Resolve after unmount. Without the isMountedRef guard, this would call
+        // setStatus('sent')/setMessage('') on the unmounted component.
+        expect(() => resolveFetch({ ok: true })).not.toThrow();
+        // Flush the awaited fetch's continuation so the (guarded) state-update attempt runs.
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+        consoleErrorSpy.mockRestore();
+    });
+
+    it('unmounting while handleSend()\'s fetch is in flight does not warn or throw on reject', async () => {
+        let rejectFetch!: (reason: unknown) => void;
+        const pendingFetch = new Promise<{ ok: boolean }>((_resolve, reject) => { rejectFetch = reject; });
+        vi.stubGlobal('fetch', vi.fn().mockReturnValue(pendingFetch));
+
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { unmount } = render(<SendTipButton type="event" />);
+
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value: 'unmount mid-send error' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+        unmount();
+
+        // Without the isMountedRef guard, this would call setStatus('error') on the
+        // unmounted component.
+        expect(() => rejectFetch(new Error('network down'))).not.toThrow();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+        consoleErrorSpy.mockRestore();
+    });
+});
