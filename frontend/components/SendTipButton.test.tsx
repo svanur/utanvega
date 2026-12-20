@@ -140,6 +140,11 @@ describe('SendTipButton (#1928)', () => {
     // passes, its distinguishable stub return made it all the way into the rendered <img>, and no
     // jsdom "not implemented" errors (which console.error, not throw) were logged along the way.
     it('switching to detailed mode calls the mocked html2canvas, not the real one', async () => {
+        // #2125: inline mounts now also call captureScreenshot() on mount (see below), so by the
+        // time this test runs, earlier inline-mount tests in this file may have already bumped
+        // mockHtml2Canvas's call count. Clear it first — this test is about the toggle path
+        // specifically, not about being first in the file to ever touch the mock.
+        mockHtml2Canvas.mockClear();
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         render(<SendTipButton type="event" />);
 
@@ -160,6 +165,22 @@ describe('SendTipButton (#1928)', () => {
         // is the tester's exact symptom, so its absence is the proof the real module never ran.
         expect(consoleErrorSpy).not.toHaveBeenCalled();
         consoleErrorSpy.mockRestore();
+    });
+
+    // #2125: inline mounts start directly in 'detailed' mode (skipping the toggle button
+    // entirely), so switchToDetailed() — the only place that called captureScreenshot() — was
+    // never reached for them. The include/exclude chip and preview below rendered only once a
+    // screenshot existed, so an inline-mounted detailed report never had one to offer.
+    it('inline: mounting directly in detailed mode captures a screenshot on its own, with no toggle click', async () => {
+        // mockHtml2Canvas is shared across every test in this file (vi.mock is module-scoped,
+        // not per-test) — clear it first so "exactly once" below reflects only this mount, not
+        // calls left over from an earlier test's switchToDetailed().
+        mockHtml2Canvas.mockClear();
+        render(<SendTipButton type="event" inline />);
+
+        const img = await screen.findByAltText('Page screenshot') as HTMLImageElement;
+        expect(img.src).toBe('data:image/jpeg;base64,mockScreenshot');
+        expect(mockHtml2Canvas).toHaveBeenCalledTimes(1);
     });
 
     it('inline: detailed mode persists across a send+close+reopen', async () => {
