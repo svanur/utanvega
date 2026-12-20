@@ -308,19 +308,20 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
     // Distance - even though Distance+Time are the only fields the user has actually touched in
     // this entire sequence.
     //
-    // #2135 KNOWN INTERACTION (documented, not fixed here - see PR's "Spotted but not fixed"):
-    // #2135's "always compute(derived, ...) after promote()" fix reopens this exact bug via a
-    // slightly different route. Clearing Distance then Time, one at a time, now self-heals *each*
-    // of them back to a valid value immediately (same mechanism as the "#2110/#2135" test above) -
-    // but self-healing a field's value doesn't re-mark it `touched`, since `touched` is only ever
-    // set inside promote(), before compute() runs. So by the time Time is retyped, promoteDriver()
-    // sees Pace and Distance as equally untouched again and falls back to DRIVER_PRIORITY, which
-    // still prefers Pace (priority 0) - silently re-admitting the frozen, never-directly-typed
-    // Pace as a real driver, exactly the bug #2114 fixed. Fixing this properly means touching
-    // promoteDriver()'s touched-bookkeeping, which is explicitly out of scope for #2135 (work order
-    // excludes PaceCalculator.tsx:54-66) - so this test now pins down the *actual* current
-    // behavior rather than silently asserting something the code no longer does.
-    it('#2114/#2135: a frozen, never-directly-typed Pace IS reintroduced as a driver via a clear/self-heal/retype chain (known #2135 interaction, not fixed here)', () => {
+    // #2135 reopened this exact bug via a slightly different route: its "always compute(derived,
+    // ...) after promote()" fix means clearing Distance then Time, one at a time, now self-heals
+    // *each* of them back to a valid value immediately (same mechanism as the "#2110/#2135" test
+    // above) - but self-healing a field's value doesn't re-mark it `touched`, since `touched` is
+    // only ever set inside promote(), before compute() runs. So by the time Time is retyped,
+    // promoteDriver() sees Pace and Distance as equally untouched *and* equally non-blank again.
+    //
+    // #2137 fix: `touched` ties no longer fall straight to DRIVER_PRIORITY in that case.
+    // `everTouched` - a one-way latch, true forever once a field has held a genuine, directly-typed
+    // value - breaks the tie instead: Distance was typed directly at setup below (everTouched:
+    // true), Pace never was (everTouched: false, same as before #2135 ever existed). So Pace, not
+    // Distance, gets evicted - Distance keeps its self-healed value untouched, and Pace correctly
+    // re-derives from Distance+Time instead of silently feeding its stale self into Distance.
+    it('#2114/#2135/#2137: a frozen, never-directly-typed Pace is NOT reintroduced as a driver via a clear/self-heal/retype chain', () => {
         renderCalc();
         fireEvent.change(distanceField(), { target: { value: '10' } });
         fireEvent.change(timeField(), { target: { value: '50:00' } });
@@ -334,10 +335,11 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
 
         fireEvent.change(timeField(), { target: { value: '20:00' } });
 
-        // Pre-#2135, this landed on '' (the #2114 fix held). With #2135's self-heal in place, the
-        // touched-bookkeeping gap above lets stale Pace back in: Distance recomputes to "4.00"
-        // (20:00 / 5:00/km).
-        expect(distanceField().value).toBe('4.00');
+        // #2137: Distance is never-typed Pace's silent victim no longer - Distance (genuinely
+        // typed at setup) stays on its self-healed value, and Pace (never genuinely typed) is the
+        // one evicted back into the derived slot, correctly re-deriving from Distance+Time.
+        expect(distanceField().value).toBe('10.00');
+        expect(paceField().value).toBe('2:00'); // 20:00 / 10.00km
     });
 
     // #2116: handleUnitToggle used `if (dist)` on a value already produced by parseDistance() -

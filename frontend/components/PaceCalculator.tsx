@@ -49,10 +49,21 @@ function derivedFieldOf(drivers: [Field, Field]): Field {
  *   currently non-blank instead - that's the leftover/frozen one - and keep
  *   the one the user just blanked, so compute() blanks the derived field from
  *   it rather than silently deriving a real-looking value off the stale one.
- *   Only fall back to DRIVER_PRIORITY again if blankness doesn't distinguish
- *   them either (both blank, e.g. on first load).
+ * - #2137: that blankness check stops distinguishing them the moment #2135's
+ *   self-heal gives the just-blanked field a real-looking recomputed value too
+ *   (clear -> self-heal -> clear the other -> self-heal leaves both "touched:
+ *   false, non-blank"). `touched` alone can no longer tell "genuinely still
+ *   driving, just currently stale from a clear" apart from "has never once
+ *   been a real, user-typed value - pure derived display". `everTouched` is
+ *   that missing signal: a one-way latch, true forever once the user has
+ *   directly typed a non-blank value into the field, never reset by clearing
+ *   it. When both drivers are evenly untouched *and* evenly non-blank, evict
+ *   whichever of the two was never genuinely typed - keep the one that once
+ *   was, even if it's currently sitting on a self-healed value. Only fall
+ *   back to DRIVER_PRIORITY if `everTouched` doesn't distinguish them either
+ *   (neither was ever typed, e.g. two self-healed fields on first load).
  */
-function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched, values: Record<Field, string>): [Field, Field] {
+function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched, everTouched: Touched, values: Record<Field, string>): [Field, Field] {
     if (drivers.includes(field)) return drivers;
     const [a, b] = drivers;
     const isBlank = (f: Field) => values[f].trim() === '';
@@ -62,7 +73,9 @@ function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched, 
             ? (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a)
             : (isBlank(a) !== isBlank(b)
                 ? (isBlank(a) ? b : a)
-                : (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a));
+                : (everTouched[a] !== everTouched[b]
+                    ? (everTouched[a] ? b : a)
+                    : (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a)));
     return [evict === a ? b : a, field];
 }
 
@@ -169,6 +182,14 @@ export default function PaceCalculator() {
     const [drivers, setDrivers] = useState<[Field, Field]>(DEFAULT_DRIVERS);
     const [touched, setTouched] = useState<Touched>(DEFAULT_TOUCHED);
 
+    // #2137: unlike `touched` (which tracks the field's *current* blank/non-blank state and so
+    // legitimately flips back to false when a driver is cleared), `everTouched` only ever latches
+    // true - once the user has directly typed a non-blank value into a field, it stays true even
+    // after that field is cleared and #2135's self-heal gives it a new, non-blank value again. It
+    // exists purely as promoteDriver()'s fallback signal for telling "currently stale from a clear,
+    // but once a real driver" apart from "never once a real, user-typed value" when `touched` ties.
+    const [everTouched, setEverTouched] = useState<Touched>(DEFAULT_TOUCHED);
+
     // #2135: whichever field compute() currently overwrites - drives the "calculated" visual cue
     // on its TextField below, so it's always obvious which value is derived vs. user-entered.
     const derivedField = useMemo(() => derivedFieldOf(drivers), [drivers]);
@@ -270,6 +291,9 @@ export default function PaceCalculator() {
     const promote = (field: Field, val: string): [Field, Field] => {
         const isBlank = val.trim() === '';
         const nextTouched: Touched = touched[field] === !isBlank ? touched : { ...touched, [field]: !isBlank };
+        // #2137: only ever latches true, on a genuine non-blank direct edit - never reset back to
+        // false when `field` is cleared (that's `touched`'s job). See `everTouched`'s declaration.
+        const nextEverTouched: Touched = isBlank || everTouched[field] ? everTouched : { ...everTouched, [field]: true };
 
         let nextDrivers = drivers;
         if (isBlank) {
@@ -284,10 +308,11 @@ export default function PaceCalculator() {
             // #2114: the two *current* drivers are, by definition, never `field` itself, so
             // reading their live values off state (rather than `val`) here is safe - neither has
             // changed this render.
-            nextDrivers = promoteDriver(field, drivers, nextTouched, { pace: paceStr, distance: distanceStr, time: timeStr });
+            nextDrivers = promoteDriver(field, drivers, nextTouched, nextEverTouched, { pace: paceStr, distance: distanceStr, time: timeStr });
         }
 
         if (nextTouched !== touched) setTouched(nextTouched);
+        if (nextEverTouched !== everTouched) setEverTouched(nextEverTouched);
         if (nextDrivers !== drivers) setDrivers(nextDrivers);
         return nextDrivers;
     };
@@ -357,11 +382,16 @@ export default function PaceCalculator() {
             : !time ? ['pace', 'distance']
             : ['pace', 'time'];
         setDrivers(nextDrivers);
-        setTouched({
+        const nextTouched: Touched = {
             pace: nextDrivers.includes('pace'),
             distance: nextDrivers.includes('distance'),
             time: nextDrivers.includes('time'),
-        });
+        };
+        setTouched(nextTouched);
+        // #2137: an example's two filled fields are genuine given inputs, same as if the user had
+        // typed them directly - everTouched must latch true for them too, or the very next
+        // clear/self-heal/retype chain could misjudge them as "never really driven".
+        setEverTouched(nextTouched);
         compute(derivedFieldOf(nextDrivers), pace, distance, time);
     };
 
@@ -398,6 +428,9 @@ export default function PaceCalculator() {
         // distance and time are being filled together.
         setDrivers(['distance', 'time']);
         setTouched({ pace: false, distance: true, time: true });
+        // #2137: Distance+Time are genuine given inputs here (filled from the trail picker/the
+        // estimate below), not self-healed - latch everTouched the same way, mirroring applyExample().
+        setEverTouched({ pace: false, distance: true, time: true });
 
         // Estimate time from distance + elevation + activity type
         const estMinutes = estimateDurationMinutes(trail.distance * 1000, trail.elevationGain, trail.activityType);
@@ -509,6 +542,7 @@ export default function PaceCalculator() {
         setTrailOpen(false);
         setDrivers(DEFAULT_DRIVERS);
         setTouched(DEFAULT_TOUCHED);
+        setEverTouched(DEFAULT_TOUCHED); // #2137: AC5 (#2105) - no leftover driver state post-reset.
     };
 
     return (
