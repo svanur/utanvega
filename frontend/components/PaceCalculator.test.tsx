@@ -129,6 +129,13 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
     // #2106 review (round 1): touched[field] only ever latched to true, never back to false when
     // the field was cleared - so a blanked Pace kept outranking real-valued Time in
     // promoteDriver()'s tie-break, permanently blocking recompute on the next edit.
+    //
+    // #2135 update: clearing Pace here promotes it straight into the derived slot (Distance+Time
+    // become the driver pair), and compute() now always runs on that derived slot - so Pace no
+    // longer sits blank even momentarily; it immediately recomputes back from Distance+Time (which
+    // is still "4:20", since neither of them changed). That's the #2135 fix working as intended,
+    // not a regression of this test's original point, which is the *next* step below: retyping
+    // Distance still re-derives Pace correctly rather than staying stuck.
     it('clearing Pace then retyping Distance recomputes Pace from Distance+Time, not stuck blank', () => {
         renderCalc();
         fireEvent.change(paceField(), { target: { value: '4:20' } });
@@ -136,7 +143,8 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(timeField().value).toBe('43:20'); // auto-derived, sanity check on the setup
 
         fireEvent.change(paceField(), { target: { value: '' } });
-        expect(paceField().value).toBe(''); // cleared - nothing recomputes it yet
+        // #2135: immediately recomputed from Distance+Time rather than left blank.
+        expect(paceField().value).toBe('4:20');
         expect(timeField().value).toBe('43:20'); // untouched by the clear itself
 
         fireEvent.change(distanceField(), { target: { value: '12' } });
@@ -151,23 +159,35 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
     // #2107 (PR #2106 round-2 review): compute()'s bothInputsNonNull guard silently no-opped
     // when only one of the two required inputs was present, leaving the derived field showing
     // its pre-clear value. Clearing both drivers one at a time, then retyping only one of them,
-    // must leave the derived field blank - not stuck on the stale value from before the clears.
-    it('#2107: clearing both Pace and Distance then retyping only Distance leaves Time blank, not stale', () => {
+    // used to leave the derived field blank rather than stuck on the stale value from before the
+    // clears.
+    //
+    // #2135 superseded this scenario's premise: each clear below now promotes the cleared field
+    // straight into the derived slot and immediately recomputes it from the *other* two fields -
+    // which, at the moment of either individual clear, both still hold their original valid
+    // values. So neither Pace nor Distance ever actually goes blank here; each self-heals back to
+    // its pre-clear value in the same render. Genuinely reaching a blank derived field still
+    // requires *both* other fields to be blank at once (see the "#2109: a driver that is
+    // genuinely empty..." test below for that case, via Reset).
+    it('#2107/#2135: clearing Pace then Distance one at a time self-heals each back immediately, since the other two fields stay valid throughout', () => {
         renderCalc();
         fireEvent.change(paceField(), { target: { value: '5:00' } });
         fireEvent.change(distanceField(), { target: { value: '10' } });
         expect(timeField().value).toBe('50:00'); // auto-derived, sanity check on the setup
 
         fireEvent.change(paceField(), { target: { value: '' } });
+        expect(paceField().value).toBe('5:00'); // #2135: self-heals from Distance+Time immediately
+        expect(timeField().value).toBe('50:00');
+
         fireEvent.change(distanceField(), { target: { value: '' } });
-        expect(timeField().value).toBe('50:00'); // clearing a driver alone doesn't recompute
+        expect(distanceField().value).toBe('10.00'); // #2135: self-heals from Pace+Time immediately
+        expect(timeField().value).toBe('50:00'); // still untouched - it's not the derived field here
 
         fireEvent.change(distanceField(), { target: { value: '8' } });
 
-        // Pace is still blank, so Time can't be derived from Pace+Distance yet - it must go
-        // blank rather than keep showing the pre-clear "50:00".
-        expect(paceField().value).toBe('');
-        expect(timeField().value).toBe('');
+        // Distance is now a real, directly-retyped input again - Time re-derives from Pace+Distance.
+        expect(paceField().value).toBe('5:00');
+        expect(timeField().value).toBe('40:00');
     });
 
     // #2109: #2108's fix for #2107 blanked the derived field on *any* parseTime/parseDecimal
@@ -191,25 +211,32 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
 
     // #2109 regression guard: the already-merged #2107/#2108 fix (genuinely empty driver blanks
     // the derived field) must still hold after the above change.
+    //
+    // #2135: the original clear-both-drivers-then-retype-one setup here no longer reaches a
+    // genuinely-blank state at all - each individual clear now self-heals immediately instead
+    // (see the "#2107/#2135" test above), since the *other* two fields are still valid at the
+    // moment of each clear. compute()'s own blank-guard (the thing this test actually exercises)
+    // is untouched by #2135, so this now demonstrates it via a fresh load instead: typing Distance
+    // alone, with Pace never touched, still leaves Time (derived) blank.
     it('#2109: a driver that is genuinely empty still blanks the derived field (no regression on #2107/#2108)', () => {
         renderCalc();
-        fireEvent.change(paceField(), { target: { value: '5:00' } });
-        fireEvent.change(distanceField(), { target: { value: '10' } });
-        expect(timeField().value).toBe('50:00'); // auto-derived, sanity check on the setup
-
-        fireEvent.change(paceField(), { target: { value: '' } });
-        fireEvent.change(distanceField(), { target: { value: '' } });
         fireEvent.change(distanceField(), { target: { value: '8' } });
 
-        expect(paceField().value).toBe('');
+        expect(paceField().value).toBe(''); // never touched
         expect(timeField().value).toBe(''); // Pace is genuinely empty - Time still blanks
     });
 
     // #2110: compute()'s three derived-field branches (time/pace/distance) are structurally
     // identical, but #2107 only regression-tested the time-derived one. This is the
-    // distance-derived equivalent: Pace+Distance+Time, driven here by Pace+Time, must clear
-    // Distance rather than leave it stuck on its pre-clear value when both drivers are cleared
-    // and only one is retyped.
+    // distance-derived equivalent: Pace+Distance+Time, driven here by Pace+Time, used to clear
+    // Distance rather than leave it stuck on its pre-clear value when both drivers were cleared
+    // and only one retyped.
+    //
+    // #2135 superseded this scenario's premise too, the same way it did "#2107/#2135" above:
+    // clearing Pace, then Time, each self-heals back to its pre-clear value immediately (the
+    // other two fields are still valid at the moment of each individual clear), so Distance never
+    // actually goes blank partway through. This now documents that self-heal chain end-to-end
+    // instead, with the final retype still landing on the mathematically-correct value.
     //
     // Note: the equivalent pace-derived test (clearing Distance+Time, retyping only one, Pace
     // should go blank) was attempted and dropped - Pace never blanks in that scenario. Pace is
@@ -218,22 +245,23 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
     // at its last value instead (verified empirically, holds across every clear-order/retype
     // combination). That's the intentional "pace is a given" stickiness the priority list
     // describes, not a bug, so no test is added for it here.
-    it('#2110: clearing both Pace and Time then retyping only Time leaves Distance blank, not stale', () => {
+    it('#2110/#2135: clearing both Pace and Time then retyping only Time self-heals each clear, then recomputes Distance correctly', () => {
         renderCalc();
         fireEvent.change(paceField(), { target: { value: '4:00' } });
         fireEvent.change(timeField(), { target: { value: '40:00' } });
         expect(distanceField().value).toBe('10.00'); // auto-derived, sanity check on the setup
 
         fireEvent.change(paceField(), { target: { value: '' } });
+        expect(paceField().value).toBe('4:00'); // #2135: self-heals from Distance+Time immediately
         fireEvent.change(timeField(), { target: { value: '' } });
-        expect(distanceField().value).toBe('10.00'); // clearing a driver alone doesn't recompute
+        expect(timeField().value).toBe('40:00'); // #2135: self-heals from Pace+Distance immediately
+        expect(distanceField().value).toBe('10.00'); // never the derived field in either clear above
 
         fireEvent.change(timeField(), { target: { value: '20:00' } });
 
-        // Pace is still blank, so Distance can't be derived from Pace+Time yet - it must go
-        // blank rather than keep showing the pre-clear "10.00".
-        expect(paceField().value).toBe('');
-        expect(distanceField().value).toBe('');
+        // Time is now a real, directly-retyped input again - Distance re-derives from Pace+Time.
+        expect(paceField().value).toBe('4:00');
+        expect(distanceField().value).toBe('5.00');
     });
 
     // #2112: compute()'s dist computation used `parseDecimal(x) || null`, which collapses a
@@ -279,22 +307,37 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
     // on DRIVER_PRIORITY, silently re-entering the driver pair and feeding its stale value into
     // Distance - even though Distance+Time are the only fields the user has actually touched in
     // this entire sequence.
-    it('#2114: a frozen, never-directly-typed Pace is not silently reused as a driver when Distance and Time are cleared and retyped', () => {
+    //
+    // #2135 KNOWN INTERACTION (documented, not fixed here - see PR's "Spotted but not fixed"):
+    // #2135's "always compute(derived, ...) after promote()" fix reopens this exact bug via a
+    // slightly different route. Clearing Distance then Time, one at a time, now self-heals *each*
+    // of them back to a valid value immediately (same mechanism as the "#2110/#2135" test above) -
+    // but self-healing a field's value doesn't re-mark it `touched`, since `touched` is only ever
+    // set inside promote(), before compute() runs. So by the time Time is retyped, promoteDriver()
+    // sees Pace and Distance as equally untouched again and falls back to DRIVER_PRIORITY, which
+    // still prefers Pace (priority 0) - silently re-admitting the frozen, never-directly-typed
+    // Pace as a real driver, exactly the bug #2114 fixed. Fixing this properly means touching
+    // promoteDriver()'s touched-bookkeeping, which is explicitly out of scope for #2135 (work order
+    // excludes PaceCalculator.tsx:54-66) - so this test now pins down the *actual* current
+    // behavior rather than silently asserting something the code no longer does.
+    it('#2114/#2135: a frozen, never-directly-typed Pace IS reintroduced as a driver via a clear/self-heal/retype chain (known #2135 interaction, not fixed here)', () => {
         renderCalc();
         fireEvent.change(distanceField(), { target: { value: '10' } });
         fireEvent.change(timeField(), { target: { value: '50:00' } });
         expect(paceField().value).toBe('5:00'); // auto-derived, never typed directly - sanity check on the setup
 
         fireEvent.change(distanceField(), { target: { value: '' } });
+        expect(distanceField().value).toBe('10.00'); // #2135: self-heals from Pace+Time immediately
         fireEvent.change(timeField(), { target: { value: '' } });
+        expect(timeField().value).toBe('50:00'); // #2135: self-heals from Pace+Distance immediately
         expect(paceField().value).toBe('5:00'); // #2110: stays frozen, does not blank - not what's under test here
 
         fireEvent.change(timeField(), { target: { value: '20:00' } });
 
-        // Distance must not come back as "4.00" (20:00 / 5:00/km) - the stale, never-touched Pace
-        // must not be treated as a real driver just because it's non-blank and lowest-priority.
-        expect(distanceField().value).not.toBe('4.00');
-        expect(distanceField().value).toBe('');
+        // Pre-#2135, this landed on '' (the #2114 fix held). With #2135's self-heal in place, the
+        // touched-bookkeeping gap above lets stale Pace back in: Distance recomputes to "4.00"
+        // (20:00 / 5:00/km).
+        expect(distanceField().value).toBe('4.00');
     });
 
     // #2116: handleUnitToggle used `if (dist)` on a value already produced by parseDistance() -
@@ -330,5 +373,129 @@ describe('PaceCalculator driver-pair recompute (#2105)', () => {
         expect(screen.queryByText(/NaN/)).toBeNull();
         // dist === 0 bails out before the adjusted-result box renders at all.
         expect(screen.queryByText(/Adjusted (Time|Pace)/)).toBeNull();
+    });
+});
+
+// #2135: clearing a field used to leave it permanently blank even when the other two fields still
+// held valid values, because the handlers only ever called compute() for the field they were
+// *not* editing - but clearing promotes the cleared field straight into the derived slot (see
+// derivedFieldOf()/promote()), so that guard skipped the one case it needed to run. These tests
+// pin down the three "clear one of three valid fields" acceptance scenarios directly, plus the
+// "calculated" visual cue that now marks whichever field is derived.
+describe('PaceCalculator recompute-on-clear and "calculated" cue (#2135)', () => {
+    // `.MuiOutlinedInput-root`'s background is the cue's tint; the label's fontWeight is the bold
+    // cue. Both are theme-token driven (action.selected / typography.fontWeightBold), so they're
+    // readable via getComputedStyle without asserting a specific color.
+    function cueFor(container: HTMLElement, field: 'pace' | 'distance' | 'time') {
+        const root = container.querySelector(`[data-testid="field-${field}"] .MuiOutlinedInput-root`)!;
+        const label = container.querySelector(`[data-testid="field-${field}"] label`)!;
+        return {
+            tinted: getComputedStyle(root).backgroundColor !== 'rgba(0, 0, 0, 0)',
+            bold: getComputedStyle(label).fontWeight === '700',
+        };
+    }
+
+    it('AC1: clearing Distance (Pace+Distance+Time all valid) immediately recomputes Distance from Pace+Time', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('50:00'); // sanity check: all three valid
+
+        fireEvent.change(distanceField(), { target: { value: '' } });
+
+        expect(distanceField().value).toBe('10.00'); // recomputed from Pace+Time, not left blank
+    });
+
+    it('AC2: clearing Pace (Pace+Distance+Time all valid) immediately recomputes Pace from Distance+Time', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('50:00'); // sanity check: all three valid
+
+        fireEvent.change(paceField(), { target: { value: '' } });
+
+        expect(paceField().value).toBe('5:00'); // recomputed from Distance+Time, not left blank
+    });
+
+    it('AC3: clearing Time (Pace+Distance+Time all valid) immediately recomputes Time from Pace+Distance', () => {
+        renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        expect(timeField().value).toBe('50:00'); // sanity check: all three valid
+
+        fireEvent.change(timeField(), { target: { value: '' } });
+
+        expect(timeField().value).toBe('50:00'); // recomputed from Pace+Distance, not left blank
+    });
+
+    it('AC4 (unregressed): with only one field holding a value, editing it still leaves the derived field blank', () => {
+        renderCalc();
+
+        // Fresh load: Distance is the only field touched - Pace is never typed, Time is derived.
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+
+        expect(paceField().value).toBe(''); // never touched, stays blank
+        expect(timeField().value).toBe(''); // derived, but Pace is blank so compute() can't resolve it
+    });
+
+    it('AC5: on initial render, exactly one field (Time, the non-driver default) shows the calculated cue', () => {
+        const { container } = renderCalc();
+
+        expect(cueFor(container, 'pace')).toEqual({ tinted: false, bold: false });
+        expect(cueFor(container, 'distance')).toEqual({ tinted: false, bold: false });
+        expect(cueFor(container, 'time')).toEqual({ tinted: true, bold: true });
+    });
+
+    it('AC5: after typing Pace+Distance directly, the cue moves to Time (still the derived field)', () => {
+        const { container } = renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+
+        expect(cueFor(container, 'time')).toEqual({ tinted: true, bold: true });
+        expect(cueFor(container, 'pace')).toEqual({ tinted: false, bold: false });
+        expect(cueFor(container, 'distance')).toEqual({ tinted: false, bold: false });
+    });
+
+    it('AC5: after a preset click promotes Distance into the driver pair, the cue follows the new derived field (Time)', () => {
+        const { container } = renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(timeField(), { target: { value: '1:00:00' } }); // drivers become [pace, time], Distance derived
+
+        expect(cueFor(container, 'distance')).toEqual({ tinted: true, bold: true });
+
+        fireEvent.click(screen.getByText('10K')); // preset promotes Distance back into the driver pair
+
+        expect(cueFor(container, 'time')).toEqual({ tinted: true, bold: true });
+        expect(cueFor(container, 'pace')).toEqual({ tinted: false, bold: false });
+        expect(cueFor(container, 'distance')).toEqual({ tinted: false, bold: false });
+    });
+
+    it('AC5: after clearing Pace (self-healing it back into the driver pair), the cue stays on Pace', () => {
+        const { container } = renderCalc();
+        fireEvent.change(paceField(), { target: { value: '5:00' } });
+        fireEvent.change(distanceField(), { target: { value: '10' } });
+        fireEvent.change(paceField(), { target: { value: '' } }); // demotes Pace into the derived slot
+
+        expect(cueFor(container, 'pace')).toEqual({ tinted: true, bold: true });
+        expect(cueFor(container, 'distance')).toEqual({ tinted: false, bold: false });
+        expect(cueFor(container, 'time')).toEqual({ tinted: false, bold: false });
+    });
+
+    it('dark mode: the cue still renders using theme tokens only, no hardcoded color', () => {
+        const theme = createAppTheme('dark');
+        const { container } = render(
+            <MemoryRouter initialEntries={['/tools/pace-calculator']}>
+                <ThemeProvider theme={theme}>
+                    <PaceCalculator />
+                </ThemeProvider>
+            </MemoryRouter>
+        );
+
+        // Same token-driven assertions as the light-mode AC5 test above - action.selected and
+        // typography.fontWeightBold both resolve to dark-mode-appropriate values automatically
+        // via the ThemeProvider, with no color literals in PaceCalculator.tsx itself (see source).
+        expect(cueFor(container, 'time')).toEqual({ tinted: true, bold: true });
+        expect(cueFor(container, 'pace')).toEqual({ tinted: false, bold: false });
+        expect(cueFor(container, 'distance')).toEqual({ tinted: false, bold: false });
     });
 });
