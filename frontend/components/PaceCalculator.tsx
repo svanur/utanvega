@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { Box, TextField, Typography, Paper, ToggleButtonGroup, ToggleButton, Chip, Divider, IconButton, InputAdornment, Table, TableBody, TableRow, TableCell, Collapse, Autocomplete } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import KeyboardArrowUp from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import Terrain from '@mui/icons-material/Terrain';
@@ -150,6 +151,7 @@ interface TrailOption {
 
 export default function PaceCalculator() {
     const { t } = useTranslation();
+    const theme = useTheme();
     const [searchParams, setSearchParams] = useSearchParams();
 
     const [paceStr, setPaceStr] = useState(() => {
@@ -166,6 +168,22 @@ export default function PaceCalculator() {
     // direct edit moves a field into this pair.
     const [drivers, setDrivers] = useState<[Field, Field]>(DEFAULT_DRIVERS);
     const [touched, setTouched] = useState<Touched>(DEFAULT_TOUCHED);
+
+    // #2135: whichever field compute() currently overwrites - drives the "calculated" visual cue
+    // on its TextField below, so it's always obvious which value is derived vs. user-entered.
+    const derivedField = useMemo(() => derivedFieldOf(drivers), [drivers]);
+
+    // #2135: cue styling for whichever TextField currently holds `derivedField` - a background
+    // tint on the bordered input box plus a bold label, both via theme tokens only (no hardcoded
+    // colors, so this stays correct in dark mode too). Non-derived fields get the theme's
+    // regular-weight label back explicitly, so switching which field is derived doesn't leave a
+    // stale bold label behind on the one that lost the role.
+    const derivedCueSx = (field: Field) => ({
+        sx: { '& .MuiOutlinedInput-root': field === derivedField ? { bgcolor: 'action.selected' } : {} },
+        InputLabelProps: {
+            sx: { fontWeight: field === derivedField ? theme.typography.fontWeightBold : theme.typography.fontWeightRegular },
+        },
+    });
 
     // Trail adjustments
     const [trailOpen, setTrailOpen] = useState(false);
@@ -278,23 +296,27 @@ export default function PaceCalculator() {
         setPaceStr(val);
         const nextDrivers = promote('pace', val);
         const derived = derivedFieldOf(nextDrivers);
-        // Never recompute the field the user is actively typing into - e.g. clearing Pace
-        // demotes it to the derived slot, but it should stay blank until something else changes.
-        if (derived !== 'pace') compute(derived, val, distanceStr, timeStr);
+        // #2135: clearing Pace promotes it straight into the derived slot (see promote()), so it
+        // must recompute too - not just the two other fields - or it's left permanently blank
+        // even though the other two still hold valid values. compute() itself already no-ops
+        // correctly when one of the *other* two is blank/unparseable, so calling it unconditionally
+        // here is safe - it only ever (re)writes `derived`, never the field the user is editing
+        // unless that's exactly the field that got promoted into `derived` above.
+        compute(derived, val, distanceStr, timeStr);
     };
 
     const handleDistanceChange = (val: string) => {
         setDistanceStr(val);
         const nextDrivers = promote('distance', val);
         const derived = derivedFieldOf(nextDrivers);
-        if (derived !== 'distance') compute(derived, paceStr, val, timeStr);
+        compute(derived, paceStr, val, timeStr);
     };
 
     const handleTimeChange = (val: string) => {
         setTimeStr(val);
         const nextDrivers = promote('time', val);
         const derived = derivedFieldOf(nextDrivers);
-        if (derived !== 'time') compute(derived, paceStr, distanceStr, val);
+        compute(derived, paceStr, distanceStr, val);
     };
 
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
@@ -538,6 +560,8 @@ export default function PaceCalculator() {
                         onChange={(e) => handlePaceChange(e.target.value)}
                         helperText={t('tools.paceCalc.paceHelp')}
                         fullWidth
+                        data-testid="field-pace"
+                        {...derivedCueSx('pace')}
                         InputProps={{
                             endAdornment: (
                                 <InputAdornment position="end">
@@ -600,6 +624,8 @@ export default function PaceCalculator() {
                             value={distanceStr}
                             onChange={(e) => handleDistanceChange(e.target.value)}
                             fullWidth
+                            data-testid="field-distance"
+                            {...derivedCueSx('distance')}
                             inputProps={{ inputMode: 'decimal' }}
                             InputProps={{
                                 endAdornment: (
@@ -636,6 +662,8 @@ export default function PaceCalculator() {
                         value={timeStr}
                         onChange={(e) => handleTimeChange(e.target.value)}
                         helperText={t('tools.paceCalc.timeHelp')}
+                        data-testid="field-time"
+                        {...derivedCueSx('time')}
                         fullWidth
                         InputProps={{
                             endAdornment: (
