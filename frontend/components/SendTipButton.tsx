@@ -163,9 +163,13 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
                 body,
             });
             if (!res.ok) throw new Error();
+            // #2133: same unmount race as #2131's capture effect — the component may have
+            // unmounted while this fetch was in flight, so guard before touching state.
+            if (!isMountedRef.current) return;
             setStatus('sent');
             setMessage('');
         } catch {
+            if (!isMountedRef.current) return;
             setStatus('error');
         }
     }
