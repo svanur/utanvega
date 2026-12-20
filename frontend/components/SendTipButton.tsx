@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
     Box, Button, ButtonBase, CircularProgress, Collapse, Dialog, DialogContent, DialogTitle,
     IconButton, TextField, Tooltip, Typography, Divider, MenuItem, Select, FormControl,
@@ -73,41 +73,37 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
     const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | null>(null);
     const [includeScreenshot, setIncludeScreenshot] = useState(false);
     const [screenshotPreviewOpen, setScreenshotPreviewOpen] = useState(false);
-    const screenshotTakenRef = useRef(false);
+    // #2127: was a ref, which handleClose() reset on every close+reopen with no way to make
+    // either capture trigger below notice — a ref change doesn't re-run an effect, and
+    // switchToDetailed() only fires on an actual mode *change*, which a reopen never is (mode
+    // is already 'detailed' by then, persisted across close per #1928). State fixes both: the
+    // effect below re-runs whenever this flips back to false.
+    const [screenshotTaken, setScreenshotTaken] = useState(false);
 
-    // Auto-capture when switching to detailed mode (before user sees the form). Capturing only
-    // makes the screenshot available to preview — it is never marked for inclusion on its own;
-    // the reporter opts in explicitly via the include/exclude chip below.
-    async function switchToDetailed() {
-        if (mode === 'detailed') return;
+    function switchToDetailed() {
         setMode('detailed');
-        if (!screenshotTakenRef.current) {
-            screenshotTakenRef.current = true;
-            setStatus('capturing');
-            const dataUrl = await captureScreenshot();
-            setScreenshotDataUrl(dataUrl);
-            setStatus('idle');
-        }
     }
 
-    // Inline mounts start directly in 'detailed' mode (see useState above), so they never go
-    // through switchToDetailed() and would otherwise show the detailed form with no screenshot
-    // to offer. Capture on mount instead, reusing screenshotTakenRef so this and a later
-    // switchToDetailed() call (unreachable for a true inline mount, but kept honest) can never
-    // double-capture.
+    // Single capture trigger for every way the form can end up showing 'detailed' mode with no
+    // screenshot yet: the toggle path's first switch into detailed, the inline path's initial
+    // mount (which starts directly in 'detailed', see useState above), and a close+reopen of
+    // either — handleClose() resets screenshotTaken without resetting mode, so a reopened
+    // detailed-mode form re-enters this effect and re-captures. Capturing only makes the
+    // screenshot available to preview — it is never marked for inclusion on its own; the
+    // reporter opts in explicitly via the include/exclude chip below.
     useEffect(() => {
-        if (!inline || screenshotTakenRef.current) return;
-        screenshotTakenRef.current = true;
+        if (mode !== 'detailed' || screenshotTaken) return;
+        setScreenshotTaken(true);
         setStatus('capturing');
         void captureScreenshot().then(dataUrl => {
             setScreenshotDataUrl(dataUrl);
             // Guard against a race: handleSend can finish (status 'sending' -> 'sent') while this
-            // capture is still in flight, since inline mounts fire it immediately without waiting
-            // for user input. Only fall back to 'idle' if nothing else has moved status on —
-            // otherwise this would clobber 'sent'/'sending'/'error' and hide the post-send UI.
+            // capture is still in flight, since an inline mount or a close+reopen fires it without
+            // waiting for user input. Only fall back to 'idle' if nothing else has moved status on
+            // — otherwise this would clobber 'sent'/'sending'/'error' and hide the post-send UI.
             setStatus(prev => (prev === 'capturing' ? 'idle' : prev));
         });
-    }, [inline]);
+    }, [mode, screenshotTaken]);
 
     async function handleSend() {
         if (!message.trim()) return;
@@ -157,7 +153,9 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
         setScreenshotDataUrl(null);
         setIncludeScreenshot(false);
         setScreenshotPreviewOpen(false);
-        screenshotTakenRef.current = false;
+        // #2127: flipping this back to false — not mode, which deliberately stays put per
+        // #1928 — is what makes the capture effect above re-run on the next open.
+        setScreenshotTaken(false);
     }
 
     return (
@@ -194,7 +192,7 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
                                     value={mode}
                                     exclusive
                                     size="small"
-                                    onChange={(_, v) => { if (v === 'detailed') void switchToDetailed(); else setMode('simple'); }}
+                                    onChange={(_, v) => { if (v === 'detailed') switchToDetailed(); else setMode('simple'); }}
                                 >
                                     <ToggleButton value="simple" sx={{ textTransform: 'none', fontSize: '0.75rem', py: 0.25 }}>
                                         {t('tip.modeSimple')}
