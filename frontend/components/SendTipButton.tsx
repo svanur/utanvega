@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Box, Button, ButtonBase, CircularProgress, Collapse, Dialog, DialogContent, DialogTitle,
     IconButton, TextField, Tooltip, Typography, Divider, MenuItem, Select, FormControl,
@@ -79,6 +79,13 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
     // is already 'detailed' by then, persisted across close per #1928). State fixes both: the
     // effect below re-runs whenever this flips back to false.
     const [screenshotTaken, setScreenshotTaken] = useState(false);
+    // #2129: a close+reopen while a previous capture is still in flight re-fires the effect
+    // below and starts a second, overlapping captureScreenshot() call — there's no cheap way to
+    // cancel the in-flight html2canvas work itself. A ref-held generation counter, bumped each
+    // time the effect starts a new capture and snapshotted into a local at call time, lets each
+    // .then() check whether it's still the most recent capture before touching state — a ref
+    // (not state) because bumping it must never itself trigger a re-render or re-run this effect.
+    const captureGenerationRef = useRef(0);
 
     function switchToDetailed() {
         setMode('detailed');
@@ -95,7 +102,12 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
         if (mode !== 'detailed' || screenshotTaken) return;
         setScreenshotTaken(true);
         setStatus('capturing');
+        const generation = ++captureGenerationRef.current;
         void captureScreenshot().then(dataUrl => {
+            // #2129: a stale capture (started by a prior open, still in flight when a fast
+            // close+reopen started a fresher one) must not clobber the fresher result once it
+            // has already resolved — only the still-most-recent generation gets to write state.
+            if (generation !== captureGenerationRef.current) return;
             setScreenshotDataUrl(dataUrl);
             // Guard against a race: handleSend can finish (status 'sending' -> 'sent') while this
             // capture is still in flight, since an inline mount or a close+reopen fires it without

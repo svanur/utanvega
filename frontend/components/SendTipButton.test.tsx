@@ -351,3 +351,60 @@ describe('SendTipButton (#2127)', () => {
         expect(mockHtml2Canvas).toHaveBeenCalledTimes(2);
     });
 });
+
+// #2129: the effect above has no sequencing guard on its captureScreenshot().then() — a close+
+// reopen while a capture is still in flight starts a second, overlapping call, and whichever
+// .then() runs last always wins, even if it belongs to the stale (first) capture. This drives
+// that exact ordering directly, bypassing close/reopen timing: start capture one, start capture
+// two before capture one resolves, resolve capture two first, then resolve capture one last —
+// and asserts the final screenshot is still capture two's (the fresher one), not capture one's.
+describe('SendTipButton (#2129)', () => {
+    const MODE_DETAILED_NAME = 'Detailed report';
+
+    beforeEach(() => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    });
+
+    it('a stale capture resolving after a fresher one does not clobber the fresher screenshot', async () => {
+        mockHtml2Canvas.mockClear();
+
+        let resolveFirst!: (canvas: { toDataURL: () => string }) => void;
+        let resolveSecond!: (canvas: { toDataURL: () => string }) => void;
+        const firstCapture = new Promise<{ toDataURL: () => string }>(resolve => { resolveFirst = resolve; });
+        const secondCapture = new Promise<{ toDataURL: () => string }>(resolve => { resolveSecond = resolve; });
+        mockHtml2Canvas.mockImplementationOnce(() => firstCapture);
+        mockHtml2Canvas.mockImplementationOnce(() => secondCapture);
+
+        render(<SendTipButton type="event" />);
+
+        // First capture: toggle into detailed mode. captureScreenshot() is now in flight, with
+        // mockHtml2Canvas's promise not yet resolved — no screenshot <img> exists yet.
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        fireEvent.click(screen.getByRole('button', { name: MODE_DETAILED_NAME }));
+        // captureScreenshot() awaits a dynamic import() before calling html2canvas, so the call
+        // lands a tick after the click, not synchronously within it.
+        await waitFor(() => expect(mockHtml2Canvas).toHaveBeenCalledTimes(1));
+        expect(screen.queryByAltText('Page screenshot')).toBeNull();
+
+        // Close+reopen while the first capture is still unresolved — screenshotTaken resets to
+        // false and mode stays 'detailed', so the effect re-fires and starts a second capture
+        // before the first has resolved at all.
+        fireEvent.click(closeButton());
+        fireEvent.click(screen.getByRole('button', { name: TOGGLE_BUTTON_NAME }));
+        await waitFor(() => expect(mockHtml2Canvas).toHaveBeenCalledTimes(2));
+
+        // Second (fresher) capture resolves first.
+        resolveSecond({ toDataURL: () => 'data:image/jpeg;base64,secondFresh' });
+        const img = await screen.findByAltText('Page screenshot') as HTMLImageElement;
+        expect(img.src).toBe('data:image/jpeg;base64,secondFresh');
+
+        // First (stale) capture resolves last, after the fresher one already landed — it must
+        // not overwrite screenshotDataUrl with its own, now-outdated result.
+        resolveFirst({ toDataURL: () => 'data:image/jpeg;base64,firstStale' });
+        // Flush the stale .then() microtask before asserting nothing changed.
+        await Promise.resolve();
+        await Promise.resolve();
+        expect((screen.getByAltText('Page screenshot') as HTMLImageElement).src)
+            .toBe('data:image/jpeg;base64,secondFresh');
+    });
+});
