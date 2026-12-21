@@ -1268,7 +1268,7 @@
         "paceCalc": {
             "title": "Pace Calculator",
             "desc": "Convert between pace, distance and time — with trail terrain adjustments.",
-            "subtitle": "Enter any two fields to compute the third.",
+            "subtitle": "Select which field to calculate.",
             "pace": "Pace (min/{{unit}})",
             "distance": "Distance ({{unit}})",
             "time": "Time",
@@ -1310,6 +1310,9 @@
             "climbLabel": "climb",
             "pickTrail": "Pick a trail (optional)",
             "searchTrail": "Search trails...",
+            "timeUnitHr": "hr",
+            "timeUnitMin": "min",
+            "timeUnitSec": "sec",
             "examples": {
                 "paceFor10k":  "What pace for 10K in 50:00?",
                 "timeForHalf": "Half marathon at 4:20/km — my time?",

@@ -1268,7 +1268,7 @@
         "paceCalc": {
             "title": "Hraðareiknir",
             "desc": "Reiknaðu hraða, vegalengd eða tíma — með leiðréttingu fyrir utanvegabrautir.",
-            "subtitle": "Sláðu inn tvö gildi til að reikna það þriðja.",
+            "subtitle": "Veldu hvaða gildi á að reikna.",
             "pace": "Hraði (mín/{{unit}})",
             "distance": "Vegalengd ({{unit}})",
             "time": "Tími",
@@ -1310,6 +1310,9 @@
             "climbLabel": "klifur",
             "pickTrail": "Veldu leið (ef þú vilt)",
             "searchTrail": "Leita að leið...",
+            "timeUnitHr": "klst",
+            "timeUnitMin": "mín",
+            "timeUnitSec": "sek",
             "examples": {
                 "paceFor10k":  "10km á 50 mín — hvaða pace?",
                 "timeForHalf": "Hálfmaraþon á 4:20 pace — minn tími?",

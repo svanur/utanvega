@@ -41,6 +41,24 @@ function formatTime(minutes: number): string {
     return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+// #2144 follow-up: the colon-based formatTime() above stays exactly as-is for the splits table,
+// the trail-adjustment panel, and the editable Time field's own value/placeholder - this is a
+// separate, human-readable formatter used only for the bold result value and its sentence in the
+// result block. Drops a leading zero unit (30sec, not 0min 30sec) but keeps trailing zero units
+// (50min 0sec), since only the leading one is ever visually noisy.
+function formatTimeHuman(minutes: number, units: { hr: string; min: string; sec: string }): string {
+    if (minutes < 0) return '—';
+    const totalSeconds = Math.round(minutes * 60);
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    const segments: string[] = [];
+    if (h > 0) segments.push(`${h} ${units.hr}`);
+    if (h > 0 || m > 0) segments.push(`${m} ${units.min}`);
+    segments.push(`${s} ${units.sec}`);
+    return segments.join(' ');
+}
+
 // Format pace as "m:ss /km" or "/mi"
 function formatPace(minPerUnit: number): string {
     if (minPerUnit < 0) return '—';
@@ -148,7 +166,13 @@ export default function PaceCalculator() {
                         .sort((a, b) => a.name.localeCompare(b.name))
                 );
             })
-            .catch(() => { /* trail picker is optional */ });
+            .catch((err) => {
+                // #4 (PR #2145 follow-up): the trail picker is optional - a fetch failure here must
+                // never break the calculator - but swallowing it completely left this undiagnosable
+                // from the outside (the picker just silently never appears, in every mode). Warn so
+                // it shows up in the console instead of looking like a pace/time-mode-specific bug.
+                console.warn('PaceCalculator: failed to load trail options for the trail picker', err);
+            });
     }, []);
 
     // Sync to URL
@@ -398,7 +422,19 @@ export default function PaceCalculator() {
     // when the other two don't yet resolve to a real value.
     const paceDisplay = paceStr ? `${paceStr}/${unit}` : '—';
     const distanceDisplay = distanceStr ? `${distanceStr} ${unit}` : '—';
-    const timeDisplay = timeStr || '—';
+    // #2144 follow-up: the result block shows a human-readable time ("22 min 30 sec") rather than
+    // the raw colon string - parsed back to minutes so formatTimeHuman() can build it cleanly,
+    // rather than string-manipulating the "h:mm:ss"/"m:ss" format. formatTime() itself (colon
+    // based) is untouched and still backs the editable Time field, the splits table, and the
+    // trail-adjustment panel.
+    const timeMinutes = parseTime(timeStr);
+    const timeDisplay = timeMinutes !== null
+        ? formatTimeHuman(timeMinutes, {
+            hr: t('tools.paceCalc.timeUnitHr'),
+            min: t('tools.paceCalc.timeUnitMin'),
+            sec: t('tools.paceCalc.timeUnitSec'),
+        })
+        : '—';
     const resultValue = mode === 'pace' ? paceDisplay : mode === 'distance' ? distanceDisplay : timeDisplay;
     const resultSentenceKey = mode === 'pace' ? 'resultPace' : mode === 'distance' ? 'resultDistance' : 'resultTime';
     const resultSentence = t(`tools.paceCalc.${resultSentenceKey}`, {
@@ -484,9 +520,11 @@ export default function PaceCalculator() {
 
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                     {/* Pace mode solves for Pace - hide the field (and its slider) entirely rather
-                        than just disable it, so the DOM reflects the explicit mode choice. */}
+                        than just disable it, so the DOM reflects the explicit mode choice. The
+                        faint background (theme token, so it still reads correctly in dark mode)
+                        groups the field with its slider as one visual block. */}
                     {mode !== 'pace' && (
-                        <>
+                        <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <TextField
                                 label={t('tools.paceCalc.pace', { unit: unit === 'km' ? 'km' : 'mi' })}
                                 placeholder="5:30"
@@ -518,85 +556,88 @@ export default function PaceCalculator() {
                                 step={5}
                                 parseTime={parseTime}
                             />
-                        </>
+                        </Box>
                     )}
 
                     {/* Distance mode solves for Distance - hide the trail picker, the field, and
-                        the preset pills entirely, not just the field. */}
-                    {mode !== 'distance' && trailOptions.length > 0 && (
-                        <Autocomplete
-                            options={trailOptions}
-                            value={selectedTrail}
-                            onChange={handleTrailSelect}
-                            inputValue={trailInputValue}
-                            onInputChange={(_, v) => setTrailInputValue(v)}
-                            getOptionLabel={(o) => o.name}
-                            renderOption={(props, option) => (
-                                <li {...props} key={option.name}>
-                                    <Box sx={{ width: '100%' }}>
-                                        <Typography variant="body2">{option.name}</Typography>
-                                        <Typography variant="caption" color="text.secondary">
-                                            {option.distance.toFixed(1)} km · ↑{Math.round(option.elevationGain)}m
-                                        </Typography>
-                                    </Box>
-                                </li>
-                            )}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    label={t('tools.paceCalc.pickTrail')}
-                                    placeholder={t('tools.paceCalc.searchTrail')}
+                        the preset pills entirely, not just the field. All three share one faint
+                        background block since they're all ways of providing the same value. */}
+                    {mode !== 'distance' && (
+                        <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {trailOptions.length > 0 && (
+                                <Autocomplete
+                                    options={trailOptions}
+                                    value={selectedTrail}
+                                    onChange={handleTrailSelect}
+                                    inputValue={trailInputValue}
+                                    onInputChange={(_, v) => setTrailInputValue(v)}
+                                    getOptionLabel={(o) => o.name}
+                                    renderOption={(props, option) => (
+                                        <li {...props} key={option.name}>
+                                            <Box sx={{ width: '100%' }}>
+                                                <Typography variant="body2">{option.name}</Typography>
+                                                <Typography variant="caption" color="text.secondary">
+                                                    {option.distance.toFixed(1)} km · ↑{Math.round(option.elevationGain)}m
+                                                </Typography>
+                                            </Box>
+                                        </li>
+                                    )}
+                                    renderInput={(params) => (
+                                        <TextField
+                                            {...params}
+                                            label={t('tools.paceCalc.pickTrail')}
+                                            placeholder={t('tools.paceCalc.searchTrail')}
+                                            size="small"
+                                        />
+                                    )}
                                     size="small"
+                                    clearOnBlur={false}
                                 />
                             )}
-                            size="small"
-                            clearOnBlur={false}
-                        />
-                    )}
-
-                    {mode !== 'distance' && (
-                        <Box>
-                            <TextField
-                                label={t('tools.paceCalc.distance', { unit })}
-                                placeholder="10"
-                                value={distanceStr}
-                                onChange={(e) => handleDistanceChange(e.target.value)}
-                                fullWidth
-                                data-testid="field-distance"
-                                inputProps={{ inputMode: 'decimal' }}
-                                InputProps={{
-                                    endAdornment: (
-                                        <InputAdornment position="end">
-                                            <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                                <IconButton data-testid="distance-step-up" size="small" onClick={() => stepDistance(1)} sx={{ p: 0 }}>
-                                                    <KeyboardArrowUp sx={{ fontSize: 18 }} />
-                                                </IconButton>
-                                                <IconButton data-testid="distance-step-down" size="small" onClick={() => stepDistance(-1)} sx={{ p: 0 }}>
-                                                    <KeyboardArrowDown sx={{ fontSize: 18 }} />
-                                                </IconButton>
-                                            </Box>
-                                        </InputAdornment>
-                                    ),
-                                }}
-                            />
-                            <Box sx={{ display: 'flex', gap: 0.5, mt: 1, flexWrap: 'nowrap', overflowX: 'auto', pb: 0.5 }}>
-                                {PRESETS.map(p => (
-                                    <Chip
-                                        key={p.key}
-                                        label={t(`tools.paceCalc.presets.${p.key}`)}
-                                        size="small"
-                                        variant="outlined"
-                                        onClick={() => handlePreset(p.km)}
-                                        sx={{ cursor: 'pointer' }}
-                                    />
-                                ))}
+                            <Box>
+                                <TextField
+                                    label={t('tools.paceCalc.distance', { unit })}
+                                    placeholder="10"
+                                    value={distanceStr}
+                                    onChange={(e) => handleDistanceChange(e.target.value)}
+                                    fullWidth
+                                    data-testid="field-distance"
+                                    inputProps={{ inputMode: 'decimal' }}
+                                    InputProps={{
+                                        endAdornment: (
+                                            <InputAdornment position="end">
+                                                <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                                    <IconButton data-testid="distance-step-up" size="small" onClick={() => stepDistance(1)} sx={{ p: 0 }}>
+                                                        <KeyboardArrowUp sx={{ fontSize: 18 }} />
+                                                    </IconButton>
+                                                    <IconButton data-testid="distance-step-down" size="small" onClick={() => stepDistance(-1)} sx={{ p: 0 }}>
+                                                        <KeyboardArrowDown sx={{ fontSize: 18 }} />
+                                                    </IconButton>
+                                                </Box>
+                                            </InputAdornment>
+                                        ),
+                                    }}
+                                />
+                                <Box sx={{ display: 'flex', gap: 0.5, mt: 1, flexWrap: 'nowrap', overflowX: 'auto', pb: 0.5 }}>
+                                    {PRESETS.map(p => (
+                                        <Chip
+                                            key={p.key}
+                                            label={t(`tools.paceCalc.presets.${p.key}`)}
+                                            size="small"
+                                            variant="outlined"
+                                            onClick={() => handlePreset(p.km)}
+                                            sx={{ cursor: 'pointer' }}
+                                        />
+                                    ))}
+                                </Box>
                             </Box>
                         </Box>
                     )}
 
-                    {/* Time mode solves for Time - hide the field (and its slider) entirely. */}
+                    {/* Time mode solves for Time - hide the field (and its slider) entirely. Same
+                        faint background treatment as the Pace and Distance groups above. */}
                     {mode !== 'time' && (
-                        <>
+                        <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <TextField
                                 label={t('tools.paceCalc.time')}
                                 placeholder="55:00"
@@ -628,7 +669,7 @@ export default function PaceCalculator() {
                                 step={dist && dist <= 10 ? 5 : 15}
                                 parseTime={parseTime}
                             />
-                        </>
+                        </Box>
                     )}
                 </Box>
             </Paper>

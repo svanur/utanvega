@@ -137,13 +137,16 @@ describe('PaceCalculator mode selector (#2144)', () => {
         fireEvent.change(paceField()!, { target: { value: '5:00' } });
         fireEvent.change(distanceField()!, { target: { value: '10' } });
 
-        expect(resultValue().textContent).toBe('50:00');
-        expect(screen.getByText('50:00 will be your time running 10 km at 5:00/km.')).toBeTruthy();
+        // #2145 follow-up: the result block's time value is now human-readable ("50 min 0 sec"),
+        // not the raw colon string - the editable Time field itself is untouched (see the km/mi
+        // and Reset tests below, which still assert colon-formatted field values).
+        expect(resultValue().textContent).toBe('50 min 0 sec');
+        expect(screen.getByText('50 min 0 sec will be your time running 10 km at 5:00/km.')).toBeTruthy();
 
         fireEvent.change(distanceField()!, { target: { value: '8' } });
 
-        expect(resultValue().textContent).toBe('40:00');
-        expect(screen.getByText('40:00 will be your time running 8 km at 5:00/km.')).toBeTruthy();
+        expect(resultValue().textContent).toBe('40 min 0 sec');
+        expect(screen.getByText('40 min 0 sec will be your time running 8 km at 5:00/km.')).toBeTruthy();
     });
 
     it('in Pace mode, the result block shows the pace sentence template', () => {
@@ -152,7 +155,7 @@ describe('PaceCalculator mode selector (#2144)', () => {
         fireEvent.change(timeField()!, { target: { value: '50:00' } });
 
         expect(resultValue().textContent).toBe('5:00/km');
-        expect(screen.getByText('5:00/km is your pace running 10 km in 50:00.')).toBeTruthy();
+        expect(screen.getByText('5:00/km is your pace running 10 km in 50 min 0 sec.')).toBeTruthy();
     });
 
     it('in Distance mode, the result block shows the distance sentence template', () => {
@@ -161,7 +164,7 @@ describe('PaceCalculator mode selector (#2144)', () => {
         fireEvent.change(timeField()!, { target: { value: '50:00' } });
 
         expect(resultValue().textContent).toBe('10.00 km');
-        expect(screen.getByText('10.00 km is your distance running 50:00 at 5:00/km.')).toBeTruthy();
+        expect(screen.getByText('10.00 km is your distance running 50 min 0 sec at 5:00/km.')).toBeTruthy();
     });
 
     it('each example chip is visible only in the mode matching its blank field', () => {
@@ -199,7 +202,57 @@ describe('PaceCalculator mode selector (#2144)', () => {
         renderCalc();
         fireEvent.change(paceField()!, { target: { value: '4:00' } });
         fireEvent.change(distanceField()!, { target: { value: '10' } });
-        expect(resultValue().textContent).toBe('40:00');
+        expect(resultValue().textContent).toBe('40 min 0 sec');
+    });
+});
+
+describe('PaceCalculator result block time formatting (#2145 follow-up)', () => {
+    it('shows an hours-and-minutes time under an hour without a leading zero unit', () => {
+        renderCalc(['/tools/pace-calculator?calc=pace']);
+        fireEvent.change(distanceField()!, { target: { value: '10' } });
+        fireEvent.change(timeField()!, { target: { value: '0:30' } });
+        // 0:30 (30 sec) solving for pace - the sentence's {{time}} drops the zero "min" unit.
+        expect(screen.getByText(/in 30 sec\.$/)).toBeTruthy();
+    });
+
+    it('shows hours, minutes and seconds once the total passes an hour', () => {
+        renderCalc(['/tools/pace-calculator?calc=pace']);
+        fireEvent.change(distanceField()!, { target: { value: '10' } });
+        fireEvent.change(timeField()!, { target: { value: '1:22:30' } });
+        expect(screen.getByText(/in 1 hr 22 min 30 sec\.$/)).toBeTruthy();
+    });
+});
+
+describe('PaceCalculator trail picker (#4, PR #2145 follow-up)', () => {
+    // #4: the trail picker's own visibility guard (`mode !== 'distance'`) is identical to the
+    // Distance field's guard right below it in the JSX - and that field is already covered,
+    // passing, in Pace/Time mode by the describe block above. This pins the picker itself down
+    // the same way with realistic (non-empty, Published) trail data, since the default test
+    // double at the top of this file stubs fetch to resolve empty specifically to avoid mounting
+    // it - that emptiness was the actual root cause of #4, not a JSX nesting bug (see PR body).
+    const publishedTrails = [
+        { name: 'Esja', length: 10000, elevationGain: 780, activityType: 'TrailRunning', status: 'Published' },
+    ];
+    beforeEach(() => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: () => Promise.resolve(publishedTrails) }));
+    });
+
+    it('appears in Pace mode once trail options load', async () => {
+        renderCalc(['/tools/pace-calculator?calc=pace']);
+        expect(await screen.findByLabelText(/Pick a trail/)).toBeTruthy();
+    });
+
+    it('appears in Time mode (the default) once trail options load', async () => {
+        renderCalc();
+        expect(await screen.findByLabelText(/Pick a trail/)).toBeTruthy();
+    });
+
+    it('stays hidden in Distance mode even with trail options loaded', async () => {
+        renderCalc(['/tools/pace-calculator?calc=distance']);
+        // Give the fetch a tick to resolve before asserting its absence, so this isn't just
+        // passing because trailOptions hasn't loaded yet.
+        await Promise.resolve();
+        expect(screen.queryByLabelText(/Pick a trail/)).toBeNull();
     });
 });
 
