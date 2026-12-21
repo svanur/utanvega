@@ -367,7 +367,7 @@ export default function PaceCalculator() {
         setDistanceStr(dStr);
         const nextDrivers = promote('distance', dStr);
         const derived = derivedFieldOf(nextDrivers);
-        if (derived !== 'distance') compute(derived, paceStr, dStr, timeStr);
+        compute(derived, paceStr, dStr, timeStr);
     };
 
     const applyExample = (pace: string, distance: string, time: string) => {
@@ -454,7 +454,7 @@ export default function PaceCalculator() {
         setPaceStr(newPace);
         const nextDrivers = promote('pace', newPace);
         const derived = derivedFieldOf(nextDrivers);
-        if (derived !== 'pace') compute(derived, newPace, distanceStr, timeStr);
+        compute(derived, newPace, distanceStr, timeStr);
     };
 
     const stepDistance = (direction: 1 | -1) => {
@@ -464,7 +464,7 @@ export default function PaceCalculator() {
         setDistanceStr(newDist);
         const nextDrivers = promote('distance', newDist);
         const derived = derivedFieldOf(nextDrivers);
-        if (derived !== 'distance') compute(derived, paceStr, newDist, timeStr);
+        compute(derived, paceStr, newDist, timeStr);
     };
 
     const stepTime = (direction: 1 | -1) => {
@@ -474,7 +474,7 @@ export default function PaceCalculator() {
         setTimeStr(newTime);
         const nextDrivers = promote('time', newTime);
         const derived = derivedFieldOf(nextDrivers);
-        if (derived !== 'time') compute(derived, paceStr, distanceStr, newTime);
+        compute(derived, paceStr, distanceStr, newTime);
     };
 
     const stepElevation = (direction: 1 | -1) => {
