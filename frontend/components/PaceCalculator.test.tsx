@@ -327,6 +327,18 @@ describe('PaceCalculator trail selection does not clobber its own Pace (PR #2145
     });
 });
 
+describe('PaceCalculator mode-change effect does not also fire on mount (#2147)', () => {
+    // The mode-change effect's `[mode]` dependency array also runs once on mount. Guarded against
+    // here: on a fresh load from a shared link, the already-consistent URL-param values must
+    // survive untouched, not get silently reformatted by compute() (its Distance branch always
+    // applies `.toFixed(2)`, which would turn this URL's "dist=10" into "10.00" if the mount-time
+    // run weren't skipped).
+    it('does not reformat an already-consistent Distance-mode value loaded from the URL', () => {
+        renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00&dist=10']);
+        expect(resultValue().textContent).toBe('10 km');
+    });
+});
+
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
     it('Reset clears field values but keeps the current mode', () => {
         renderCalc(['/tools/pace-calculator?calc=pace']);
