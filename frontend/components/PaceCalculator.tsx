@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { Box, TextField, Typography, Paper, ToggleButtonGroup, ToggleButton, Chip, Divider, IconButton, InputAdornment, Table, TableBody, TableRow, TableCell, Collapse, Autocomplete } from '@mui/material';
 import KeyboardArrowUp from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
@@ -155,6 +155,15 @@ export default function PaceCalculator() {
     const [trailOptions, setTrailOptions] = useState<TrailOption[]>([]);
     const [selectedTrail, setSelectedTrail] = useState<TrailOption | null>(null);
 
+    // PR #2145 review round 2: handleTrailSelect below computes Pace itself, from the trail's
+    // unrounded distance/elevation, and sets it via setPaceStr - deliberately more precise than
+    // what the generic compute() below would derive from the rounded distance/time strings it
+    // also sets. But handleTrailSelect also calls setMode('pace'), which fires the mode-change
+    // effect, which unconditionally recomputes Pace from those same rounded strings - silently
+    // overwriting the precise value with a slightly different one. This ref lets handleTrailSelect
+    // tell that effect "skip your recompute once, I already set every field deliberately."
+    const skipModeEffectRecompute = useRef(false);
+
     useEffect(() => {
         fetch(`${API_URL}/api/v1/trails`)
             .then(r => r.json())
@@ -233,6 +242,13 @@ export default function PaceCalculator() {
     // so the newly-hidden field's state (and the result block below) reflect the new mode right
     // away, using whatever the other two fields currently hold.
     useEffect(() => {
+        // See skipModeEffectRecompute's declaration above - handleTrailSelect already set every
+        // field deliberately (using unrounded trail data) before switching mode; recomputing here
+        // too would clobber that with a less precise value derived from the rounded strings.
+        if (skipModeEffectRecompute.current) {
+            skipModeEffectRecompute.current = false;
+            return;
+        }
         compute(mode, paceStr, distanceStr, timeStr);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode]);
@@ -321,7 +337,11 @@ export default function PaceCalculator() {
         // Distance (from the trail) and time (estimated below) are the given inputs here; pace is
         // always the derived display value - switch explicitly into Pace mode so the toggle
         // reflects that (the trail picker itself is hidden in Distance mode, so mode is never
-        // already 'distance' here).
+        // already 'distance' here). Only arm the skip-flag when this actually changes mode (i.e.
+        // the effect below will actually fire) - if mode is already 'pace', setMode is a no-op and
+        // the effect never runs, so an unconditionally-armed flag would wrongly suppress the next
+        // *real* mode-change effect run instead (e.g. the user then clicking Time or Distance).
+        if (mode !== 'pace') skipModeEffectRecompute.current = true;
         setMode('pace');
 
         // Estimate time from distance + elevation + activity type

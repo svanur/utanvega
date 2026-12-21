@@ -256,6 +256,38 @@ describe('PaceCalculator trail picker (#4, PR #2145 follow-up)', () => {
     });
 });
 
+describe('PaceCalculator trail selection does not clobber its own Pace (PR #2145 review round 2)', () => {
+    // handleTrailSelect computes Pace itself from the trail's *unrounded* distance/elevation,
+    // via estimateDurationMinutes() + formatPace() - deliberately more precise than what the
+    // mode-change effect (fired by handleTrailSelect's own setMode('pace')) would derive from the
+    // *rounded* distance/time strings handleTrailSelect also sets. A length/elevationGain with
+    // non-round numbers is required to catch this - round numbers happen not to drift under
+    // rounding, which is exactly how this got past review round 1. These are the Tester's live
+    // repro values: correct Pace is 6:04/km: the bug (effect clobbering it) produces 6:03/km.
+    const trail = {
+        name: 'Elevation Test Trail',
+        length: 6765.012662928326,
+        elevationGain: 300.2442942741982,
+        activityType: 'Running',
+        status: 'Published',
+    };
+    beforeEach(() => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: () => Promise.resolve([trail]) }));
+    });
+
+    it('keeps the precise Pace handleTrailSelect set, instead of the mode-change effect recomputing it from rounded strings', async () => {
+        renderCalc(); // Time mode (default) - the landing path the Tester reproduced on
+        const picker = await screen.findByLabelText(/Pick a trail/);
+
+        fireEvent.mouseDown(picker); // opens the listbox with every option (no filter typed yet)
+        fireEvent.click(await screen.findByText('Elevation Test Trail'));
+
+        // Selecting the trail switches into Pace mode (Pace becomes the solved-for/result field).
+        expect(paceField()).toBeNull();
+        expect(resultValue().textContent).toBe('6:04/km');
+    });
+});
+
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
     it('Reset clears field values but keeps the current mode', () => {
         renderCalc(['/tools/pace-calculator?calc=pace']);
