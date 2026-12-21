@@ -201,7 +201,7 @@ export default function PaceCalculator() {
     // approach this replaced, `derived` is always just `mode` - never inferred - but compute()
     // itself stays generic so mode changes, direct edits, presets, and the trail picker can all
     // reuse it the same way.
-    const compute = useCallback((derived: Mode, pVal: string, dVal: string, tVal: string) => {
+    const compute = useCallback((derived: Mode, pVal: string, dVal: string, tVal: string, preserveIfDerivedHasValue = false) => {
         // #2109: blank-detection has to match the convention used elsewhere (val.trim() === '')
         // rather than "parseTime/parseDecimal returned null" - an input can be non-blank yet
         // transiently unparseable while the user is still mid-keystroke (e.g. an extra ':' typed
@@ -214,26 +214,29 @@ export default function PaceCalculator() {
         const dist = parseDistance(dVal);
         const time = parseTime(tVal);
 
-        // #2107: when a required input is genuinely empty, the derived field must be cleared
-        // rather than left showing a stale value from before it was blanked - otherwise clearing
-        // both inputs then retyping only one leaves the derived field frozen on its pre-clear
-        // value. #2109: but if both inputs are non-blank and one is merely mid-edit and not yet
-        // parseable, leave the derived field as-is instead of flashing it blank.
+        // Review on PR #2145 (discussion_r5005660608): the mode-change effect calls compute()
+        // with `derived === mode`, i.e. it asks compute() to solve for the very field the user
+        // just switched onto. If that field already holds a real value typed before the switch,
+        // and the *other* two don't have enough data to derive a fresh one, the blank-checks
+        // below must not wipe it - that would silently erase input the user never touched for
+        // this mode. preserveIfDerivedHasValue is true only on that mode-switch call path; direct
+        // edits (handlePaceChange etc.), presets, and the trail picker never pass it, so #2107's
+        // original blank-on-clear behaviour for those paths is unchanged.
         if (derived === 'time') {
-            if (paceBlank || distBlank) setTimeStr('');
+            if (paceBlank || distBlank) { if (!(preserveIfDerivedHasValue && !timeBlank)) setTimeStr(''); }
             else if (pace !== null && dist !== null) setTimeStr(formatTime(pace * dist));
         } else if (derived === 'pace') {
-            if (timeBlank || distBlank) setPaceStr('');
+            if (timeBlank || distBlank) { if (!(preserveIfDerivedHasValue && !paceBlank)) setPaceStr(''); }
             // #2112 follow-up: dist === 0 is now a representable value (see parseDistance()), but
             // dividing by it produces Infinity/NaN rather than a sane pace - blank instead.
             else if (time !== null && dist !== null && dist !== 0) setPaceStr(formatPace(time / dist));
-            else if (dist === 0) setPaceStr('');
+            else if (dist === 0 && !(preserveIfDerivedHasValue && !paceBlank)) setPaceStr('');
         } else {
-            if (paceBlank || timeBlank) setDistanceStr('');
+            if (paceBlank || timeBlank) { if (!(preserveIfDerivedHasValue && !distBlank)) setDistanceStr(''); }
             // Symmetric guard: pace === 0 is reachable via literal "0:00" (see parseTime()), and
             // time/pace would divide by zero the same way time/dist does above.
             else if (pace !== null && time !== null && pace !== 0) setDistanceStr((time / pace).toFixed(2));
-            else if (pace === 0) setDistanceStr('');
+            else if (pace === 0 && !(preserveIfDerivedHasValue && !distBlank)) setDistanceStr('');
         }
     }, []);
 
@@ -249,7 +252,7 @@ export default function PaceCalculator() {
             skipModeEffectRecompute.current = false;
             return;
         }
-        compute(mode, paceStr, distanceStr, timeStr);
+        compute(mode, paceStr, distanceStr, timeStr, true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode]);
 

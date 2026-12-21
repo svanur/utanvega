@@ -132,6 +132,45 @@ describe('PaceCalculator mode selector (#2144)', () => {
         expect(resultValue().textContent).toBe('4:20/km');
     });
 
+    it('mode switch preserves a value just typed into the field about to become derived, when the other two are still blank (PR #2145 review, discussion_r5005660608)', () => {
+        renderCalc(); // Time mode (default) - Pace is an editable input here, not yet derived
+        fireEvent.change(paceField()!, { target: { value: '5:00' } });
+        // Distance and Time are both still blank - there isn't enough data to derive anything.
+
+        fireEvent.click(modeButton('Pace'));
+
+        // Pace becomes the derived/result field; its just-typed value must survive the switch,
+        // not be silently wiped by the blank-detection in compute() (the reported bug).
+        expect(paceField()).toBeNull();
+        expect(resultValue().textContent).toBe('5:00/km');
+        expect(distanceField()!.value).toBe('');
+        expect(timeField()!.value).toBe('');
+    });
+
+    it('a preserved value is not sticky - filling the other two fields afterwards recomputes it fresh', () => {
+        renderCalc();
+        fireEvent.change(paceField()!, { target: { value: '5:00' } });
+        fireEvent.click(modeButton('Pace')); // preserved at 5:00/km per the test above
+
+        fireEvent.change(distanceField()!, { target: { value: '10' } });
+        fireEvent.change(timeField()!, { target: { value: '40:00' } });
+
+        // Once Distance and Time both carry real data, Pace must recompute from them (4:00/km),
+        // not stay frozen on the value preserved during the mode switch.
+        expect(resultValue().textContent).toBe('4:00/km');
+    });
+
+    it('mode switch still blanks a derived field that holds no value of its own when the others lack enough data to compute one', () => {
+        renderCalc(); // Time mode - Pace and Distance both start blank
+
+        fireEvent.click(modeButton('Distance'));
+
+        // Distance becomes derived while genuinely blank, and Pace/Time are blank too - the
+        // preserve-on-switch fix above must not turn this into a stuck/sticky non-blank field.
+        expect(distanceField()).toBeNull();
+        expect(resultValue().textContent).toBe('—');
+    });
+
     it('in Time mode, changing Pace or Distance updates the result block\'s time value and sentence', () => {
         renderCalc();
         fireEvent.change(paceField()!, { target: { value: '5:00' } });
