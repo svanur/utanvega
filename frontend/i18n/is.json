@@ -1268,7 +1268,7 @@
         "paceCalc": {
             "title": "Hraðareiknir",
             "desc": "Reiknaðu hraða, vegalengd eða tíma — með leiðréttingu fyrir utanvegabrautir.",
-            "subtitle": "Sláðu inn tvö gildi til að reikna það þriðja.",
+            "subtitle": "Veldu hvaða gildi á að reikna.",
             "pace": "Hraði (mín/{{unit}})",
             "distance": "Vegalengd ({{unit}})",
             "time": "Tími",
@@ -1276,6 +1276,14 @@
             "timeHelp": "t.d. 1:45:00 eða 55:00",
             "splits": "Millitímar",
             "summaryText": "Á {{pace}}/{{unit}} hraða, muntu hlaupa {{distance}} {{unit}} á {{time}}.",
+            "mode": {
+                "pace": "Hraði",
+                "distance": "Vegalengd",
+                "time": "Tími"
+            },
+            "resultTime": "{{time}} verður tíminn ef þú hleypur {{distance}} á {{pace}} hraða.",
+            "resultPace": "{{pace}} er hraðinn ef þú hleypur {{distance}} á {{time}}.",
+            "resultDistance": "{{distance}} er vegalengdin ef þú hleypur {{time}} á {{pace}} hraða.",
             "presets": {
                 "5k": "5K",
                 "10k": "10K",
@@ -1302,6 +1310,9 @@
             "climbLabel": "klifur",
             "pickTrail": "Veldu leið (ef þú vilt)",
             "searchTrail": "Leita að leið...",
+            "timeUnitHr": "klst",
+            "timeUnitMin": "mín",
+            "timeUnitSec": "sek",
             "examples": {
                 "paceFor10k":  "10km á 50 mín — hvaða pace?",
                 "timeForHalf": "Hálfmaraþon á 4:20 pace — minn tími?",

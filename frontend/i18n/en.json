@@ -1268,7 +1268,7 @@
         "paceCalc": {
             "title": "Pace Calculator",
             "desc": "Convert between pace, distance and time — with trail terrain adjustments.",
-            "subtitle": "Enter any two fields to compute the third.",
+            "subtitle": "Select which field to calculate.",
             "pace": "Pace (min/{{unit}})",
             "distance": "Distance ({{unit}})",
             "time": "Time",
@@ -1276,6 +1276,14 @@
             "timeHelp": "e.g. 1:45:00 or 55:00",
             "splits": "Splits",
             "summaryText": "At a pace of {{pace}}/{{unit}}, you will run {{distance}} {{unit}} in {{time}}.",
+            "mode": {
+                "pace": "Pace",
+                "distance": "Distance",
+                "time": "Time"
+            },
+            "resultTime": "{{time}} will be your time running {{distance}} at {{pace}}.",
+            "resultPace": "{{pace}} is your pace running {{distance}} in {{time}}.",
+            "resultDistance": "{{distance}} is your distance running {{time}} at {{pace}}.",
             "presets": {
                 "5k": "5K",
                 "10k": "10K",
@@ -1302,6 +1310,9 @@
             "climbLabel": "climb",
             "pickTrail": "Pick a trail (optional)",
             "searchTrail": "Search trails...",
+            "timeUnitHr": "hr",
+            "timeUnitMin": "min",
+            "timeUnitSec": "sec",
             "examples": {
                 "paceFor10k":  "What pace for 10K in 50:00?",
                 "timeForHalf": "Half marathon at 4:20/km — my time?",

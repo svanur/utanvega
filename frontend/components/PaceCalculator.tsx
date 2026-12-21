@@ -1,6 +1,5 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { Box, TextField, Typography, Paper, ToggleButtonGroup, ToggleButton, Chip, Divider, IconButton, InputAdornment, Table, TableBody, TableRow, TableCell, Collapse, Autocomplete } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
 import KeyboardArrowUp from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import Terrain from '@mui/icons-material/Terrain';
@@ -12,72 +11,10 @@ import { API_URL } from '../hooks/useTrails';
 import { estimateDurationMinutes } from '../utils/estimateDuration';
 import TimeSlider from './TimeSlider';
 
-type Field = 'pace' | 'distance' | 'time';
-type Touched = Record<Field, boolean>;
-
-const ALL_FIELDS: Field[] = ['pace', 'distance', 'time'];
-
-// Stickiness order used only as a tie-breaker in promoteDriver() below -
-// pace and distance are the fields runners most commonly treat as "givens",
-// time is the one most commonly solved for.
-const DRIVER_PRIORITY: Record<Field, number> = { pace: 0, distance: 1, time: 2 };
-
-const DEFAULT_DRIVERS: [Field, Field] = ['pace', 'distance'];
-const DEFAULT_TOUCHED: Touched = { pace: false, distance: false, time: false };
-
-/** The one field *not* in the driver pair - the one compute() will overwrite. */
-function derivedFieldOf(drivers: [Field, Field]): Field {
-    return ALL_FIELDS.find(f => !drivers.includes(f))!;
-}
-
-/**
- * Decide the new driver pair when `field` is edited directly (text field,
- * slider, or stepper). If `field` is already a driver, nothing changes - the
- * same field keeps getting recomputed. Otherwise `field` is the current
- * *derived* field being promoted into the pair, so one of the two existing
- * drivers has to be evicted (and becomes the new derived field):
- * - a driver the user has never actually typed a value into (still just the
- *   initial default placeholder) is evicted first, since it was never really
- *   "driving" anything;
- * - if both current drivers hold real, user-entered values, fall back to the
- *   fixed stickiness order above (pace > distance > time);
- * - #2114: if *neither* current driver holds a real, user-entered value (both
- *   untouched - e.g. one was just blanked by the user, the other has never
- *   been more than a frozen, auto-derived display per #2110), DRIVER_PRIORITY
- *   alone must not decide, or the stickiest field (pace) wins by construction
- *   regardless of which one is actually stale. Evict whichever of the two is
- *   currently non-blank instead - that's the leftover/frozen one - and keep
- *   the one the user just blanked, so compute() blanks the derived field from
- *   it rather than silently deriving a real-looking value off the stale one.
- * - #2137: that blankness check stops distinguishing them the moment #2135's
- *   self-heal gives the just-blanked field a real-looking recomputed value too
- *   (clear -> self-heal -> clear the other -> self-heal leaves both "touched:
- *   false, non-blank"). `touched` alone can no longer tell "genuinely still
- *   driving, just currently stale from a clear" apart from "has never once
- *   been a real, user-typed value - pure derived display". `everTouched` is
- *   that missing signal: a one-way latch, true forever once the user has
- *   directly typed a non-blank value into the field, never reset by clearing
- *   it. When both drivers are evenly untouched *and* evenly non-blank, evict
- *   whichever of the two was never genuinely typed - keep the one that once
- *   was, even if it's currently sitting on a self-healed value. Only fall
- *   back to DRIVER_PRIORITY if `everTouched` doesn't distinguish them either
- *   (neither was ever typed, e.g. two self-healed fields on first load).
- */
-function promoteDriver(field: Field, drivers: [Field, Field], touched: Touched, everTouched: Touched, values: Record<Field, string>): [Field, Field] {
-    if (drivers.includes(field)) return drivers;
-    const [a, b] = drivers;
-    const isBlank = (f: Field) => values[f].trim() === '';
-    const evict = touched[a] !== touched[b]
-        ? (touched[a] ? b : a)
-        : touched[a]
-            ? (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a)
-            : (isBlank(a) !== isBlank(b)
-                ? (isBlank(a) ? b : a)
-                : (everTouched[a] !== everTouched[b]
-                    ? (everTouched[a] ? b : a)
-                    : (DRIVER_PRIORITY[a] <= DRIVER_PRIORITY[b] ? b : a)));
-    return [evict === a ? b : a, field];
-}
+// #2144: which field the calculator currently solves for - chosen explicitly via the mode
+// toggle below, rather than inferred from which two fields were most recently edited by a
+// state machine tracking edit history.
+type Mode = 'pace' | 'distance' | 'time';
 
 // Parse "mm:ss" or "h:mm:ss" or plain minutes to total minutes
 function parseTime(val: string): number | null {
@@ -104,6 +41,24 @@ function formatTime(minutes: number): string {
     return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+// #2144 follow-up: the colon-based formatTime() above stays exactly as-is for the splits table,
+// the trail-adjustment panel, and the editable Time field's own value/placeholder - this is a
+// separate, human-readable formatter used only for the bold result value and its sentence in the
+// result block. Drops a leading zero unit (30sec, not 0min 30sec) but keeps trailing zero units
+// (50min 0sec), since only the leading one is ever visually noisy.
+function formatTimeHuman(minutes: number, units: { hr: string; min: string; sec: string }): string {
+    if (minutes < 0) return '—';
+    const totalSeconds = Math.round(minutes * 60);
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    const segments: string[] = [];
+    if (h > 0) segments.push(`${h} ${units.hr}`);
+    if (h > 0 || m > 0) segments.push(`${m} ${units.min}`);
+    segments.push(`${s} ${units.sec}`);
+    return segments.join(' ');
+}
+
 // Format pace as "m:ss /km" or "/mi"
 function formatPace(minPerUnit: number): string {
     if (minPerUnit < 0) return '—';
@@ -121,6 +76,14 @@ const PRESETS = [
     { key: 'marathon', km: 42.195 },
     { key: '100k', km: 100 },
     { key: '100m', km: 160.934 },
+];
+
+// #2144: each example's `mode` is the mode it's shown in (i.e. the field it leaves blank) - see
+// the filter in the JSX below.
+const EXAMPLES: { key: string; mode: Mode; pace: string; distance: string; time: string }[] = [
+    { key: 'paceFor10k', mode: 'pace', pace: '', distance: '10', time: '50:00' },
+    { key: 'timeForHalf', mode: 'time', pace: '4:20', distance: '21.0975', time: '' },
+    { key: 'distIn1h', mode: 'distance', pace: '5:30', distance: '', time: '1:00:00' },
 ];
 
 const MI_TO_KM = 1.60934;
@@ -164,7 +127,6 @@ interface TrailOption {
 
 export default function PaceCalculator() {
     const { t } = useTranslation();
-    const theme = useTheme();
     const [searchParams, setSearchParams] = useSearchParams();
 
     const [paceStr, setPaceStr] = useState(() => {
@@ -176,34 +138,12 @@ export default function PaceCalculator() {
     });
     const [unit, setUnit] = useState<'km' | 'mi'>(() => (searchParams.get('unit') as 'km' | 'mi') ?? 'km');
 
-    // Which two fields are currently treated as inputs ("drivers"); the third
-    // is always the one compute() derives. See promoteDriver() for how a
-    // direct edit moves a field into this pair.
-    const [drivers, setDrivers] = useState<[Field, Field]>(DEFAULT_DRIVERS);
-    const [touched, setTouched] = useState<Touched>(DEFAULT_TOUCHED);
-
-    // #2137: unlike `touched` (which tracks the field's *current* blank/non-blank state and so
-    // legitimately flips back to false when a driver is cleared), `everTouched` only ever latches
-    // true - once the user has directly typed a non-blank value into a field, it stays true even
-    // after that field is cleared and #2135's self-heal gives it a new, non-blank value again. It
-    // exists purely as promoteDriver()'s fallback signal for telling "currently stale from a clear,
-    // but once a real driver" apart from "never once a real, user-typed value" when `touched` ties.
-    const [everTouched, setEverTouched] = useState<Touched>(DEFAULT_TOUCHED);
-
-    // #2135: whichever field compute() currently overwrites - drives the "calculated" visual cue
-    // on its TextField below, so it's always obvious which value is derived vs. user-entered.
-    const derivedField = useMemo(() => derivedFieldOf(drivers), [drivers]);
-
-    // #2135: cue styling for whichever TextField currently holds `derivedField` - a background
-    // tint on the bordered input box plus a bold label, both via theme tokens only (no hardcoded
-    // colors, so this stays correct in dark mode too). Non-derived fields get the theme's
-    // regular-weight label back explicitly, so switching which field is derived doesn't leave a
-    // stale bold label behind on the one that lost the role.
-    const derivedCueSx = (field: Field) => ({
-        sx: { '& .MuiOutlinedInput-root': field === derivedField ? { bgcolor: 'action.selected' } : {} },
-        InputLabelProps: {
-            sx: { fontWeight: field === derivedField ? theme.typography.fontWeightBold : theme.typography.fontWeightRegular },
-        },
+    // #2144: which field is currently solved-for, chosen explicitly by the user via the mode
+    // toggle below rather than inferred from edit order. The other two fields are always
+    // editable inputs; switching mode never clears any of the three field values.
+    const [mode, setMode] = useState<Mode>(() => {
+        const m = searchParams.get('calc');
+        return m === 'pace' || m === 'distance' || m === 'time' ? m : 'time';
     });
 
     // Trail adjustments
@@ -214,6 +154,15 @@ export default function PaceCalculator() {
     const [trailInputValue, setTrailInputValue] = useState('');
     const [trailOptions, setTrailOptions] = useState<TrailOption[]>([]);
     const [selectedTrail, setSelectedTrail] = useState<TrailOption | null>(null);
+
+    // PR #2145 review round 2: handleTrailSelect below computes Pace itself, from the trail's
+    // unrounded distance/elevation, and sets it via setPaceStr - deliberately more precise than
+    // what the generic compute() below would derive from the rounded distance/time strings it
+    // also sets. But handleTrailSelect also calls setMode('pace'), which fires the mode-change
+    // effect, which unconditionally recomputes Pace from those same rounded strings - silently
+    // overwriting the precise value with a slightly different one. This ref lets handleTrailSelect
+    // tell that effect "skip your recompute once, I already set every field deliberately."
+    const skipModeEffectRecompute = useRef(false);
 
     useEffect(() => {
         fetch(`${API_URL}/api/v1/trails`)
@@ -226,7 +175,13 @@ export default function PaceCalculator() {
                         .sort((a, b) => a.name.localeCompare(b.name))
                 );
             })
-            .catch(() => { /* trail picker is optional */ });
+            .catch((err) => {
+                // #4 (PR #2145 follow-up): the trail picker is optional - a fetch failure here must
+                // never break the calculator - but swallowing it completely left this undiagnosable
+                // from the outside (the picker just silently never appears, in every mode). Warn so
+                // it shows up in the console instead of looking like a pace/time-mode-specific bug.
+                console.warn('PaceCalculator: failed to load trail options for the trail picker', err);
+            });
     }, []);
 
     // Sync to URL
@@ -237,18 +192,20 @@ export default function PaceCalculator() {
             if (distanceStr) next.set('dist', distanceStr); else next.delete('dist');
             if (timeStr) next.set('time', timeStr.replace(/:/g, '-')); else next.delete('time');
             if (unit !== 'km') next.set('unit', unit); else next.delete('unit');
+            if (mode !== 'time') next.set('calc', mode); else next.delete('calc');
             return next;
         }, { replace: true });
-    }, [paceStr, distanceStr, timeStr, unit]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [paceStr, distanceStr, timeStr, unit, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Recomputes whichever field is `derived` from the other two - which
-    // field that is comes from the driver pair, not from which values
-    // happen to be non-null (see promoteDriver() for how the pair updates).
-    const compute = useCallback((derived: Field, pVal: string, dVal: string, tVal: string) => {
-        // #2109: blank-detection has to match the convention promote() already uses
-        // (val.trim() === '') rather than "parseTime/parseDecimal returned null" - a driver can be
-        // non-blank yet transiently unparseable while the user is still mid-keystroke (e.g. an
-        // extra ':' typed into Pace), and that must NOT blank the other, untouched field below.
+    // Recomputes whichever field `derived` names from the other two. Unlike the driver-pair
+    // approach this replaced, `derived` is always just `mode` - never inferred - but compute()
+    // itself stays generic so mode changes, direct edits, presets, and the trail picker can all
+    // reuse it the same way.
+    const compute = useCallback((derived: Mode, pVal: string, dVal: string, tVal: string, preserveIfDerivedHasValue = false) => {
+        // #2109: blank-detection has to match the convention used elsewhere (val.trim() === '')
+        // rather than "parseTime/parseDecimal returned null" - an input can be non-blank yet
+        // transiently unparseable while the user is still mid-keystroke (e.g. an extra ':' typed
+        // into Pace), and that must NOT blank the other, unrelated field below.
         const paceBlank = pVal.trim() === '';
         const distBlank = dVal.trim() === '';
         const timeBlank = tVal.trim() === '';
@@ -257,91 +214,66 @@ export default function PaceCalculator() {
         const dist = parseDistance(dVal);
         const time = parseTime(tVal);
 
-        // #2107: when a required driver is genuinely empty, the derived field must be cleared
-        // rather than left showing a stale value from before it was blanked - otherwise clearing
-        // both drivers then retyping only one leaves the derived field frozen on its pre-clear
-        // value. #2109: but if both drivers are non-blank and one is merely mid-edit and not yet
-        // parseable, leave the derived field as-is instead of flashing it blank.
+        // Review on PR #2145 (discussion_r5005660608): the mode-change effect calls compute()
+        // with `derived === mode`, i.e. it asks compute() to solve for the very field the user
+        // just switched onto. If that field already holds a real value typed before the switch,
+        // and the *other* two don't have enough data to derive a fresh one, the blank-checks
+        // below must not wipe it - that would silently erase input the user never touched for
+        // this mode. preserveIfDerivedHasValue is true only on that mode-switch call path; direct
+        // edits (handlePaceChange etc.), presets, and the trail picker never pass it, so #2107's
+        // original blank-on-clear behaviour for those paths is unchanged.
         if (derived === 'time') {
-            if (paceBlank || distBlank) setTimeStr('');
+            if (paceBlank || distBlank) { if (!(preserveIfDerivedHasValue && !timeBlank)) setTimeStr(''); }
             else if (pace !== null && dist !== null) setTimeStr(formatTime(pace * dist));
         } else if (derived === 'pace') {
-            if (timeBlank || distBlank) setPaceStr('');
+            if (timeBlank || distBlank) { if (!(preserveIfDerivedHasValue && !paceBlank)) setPaceStr(''); }
             // #2112 follow-up: dist === 0 is now a representable value (see parseDistance()), but
             // dividing by it produces Infinity/NaN rather than a sane pace - blank instead.
             else if (time !== null && dist !== null && dist !== 0) setPaceStr(formatPace(time / dist));
-            else if (dist === 0) setPaceStr('');
+            else if (dist === 0 && !(preserveIfDerivedHasValue && !paceBlank)) setPaceStr('');
         } else {
-            if (paceBlank || timeBlank) setDistanceStr('');
+            if (paceBlank || timeBlank) { if (!(preserveIfDerivedHasValue && !distBlank)) setDistanceStr(''); }
             // Symmetric guard: pace === 0 is reachable via literal "0:00" (see parseTime()), and
             // time/pace would divide by zero the same way time/dist does above.
             else if (pace !== null && time !== null && pace !== 0) setDistanceStr((time / pace).toFixed(2));
-            else if (pace === 0) setDistanceStr('');
+            else if (pace === 0 && !(preserveIfDerivedHasValue && !distBlank)) setDistanceStr('');
         }
     }, []);
 
-    // Promotes `field` into the driver pair (see promoteDriver()) based on its new value `val`,
-    // and keeps `touched` in sync with whether that value is real or blank. Returns the
-    // resulting pair so the caller can compute() the right derived field.
-    //
-    // #2106 review: touched[field] used to only ever get set to true, never back to false when
-    // the field was cleared - so a blanked field kept outranking a real-valued one in
-    // promoteDriver()'s tie-break, permanently blocking recompute. `touched` must track the
-    // field's *current* blank/non-blank state, not just "was ever edited".
-    const promote = (field: Field, val: string): [Field, Field] => {
-        const isBlank = val.trim() === '';
-        const nextTouched: Touched = touched[field] === !isBlank ? touched : { ...touched, [field]: !isBlank };
-        // #2137: only ever latches true, on a genuine non-blank direct edit - never reset back to
-        // false when `field` is cleared (that's `touched`'s job). See `everTouched`'s declaration.
-        const nextEverTouched: Touched = isBlank || everTouched[field] ? everTouched : { ...everTouched, [field]: true };
-
-        let nextDrivers = drivers;
-        if (isBlank) {
-            if (drivers.includes(field)) {
-                // `field` was a real driver but just got cleared - it isn't actually driving
-                // anything anymore, so hand its slot back to whatever was being derived before.
-                const other = drivers[0] === field ? drivers[1] : drivers[0];
-                nextDrivers = [other, derivedFieldOf(drivers)];
-            }
-            // else: `field` was already the derived slot - clearing it doesn't change who drives.
-        } else {
-            // #2114: the two *current* drivers are, by definition, never `field` itself, so
-            // reading their live values off state (rather than `val`) here is safe - neither has
-            // changed this render.
-            nextDrivers = promoteDriver(field, drivers, nextTouched, nextEverTouched, { pace: paceStr, distance: distanceStr, time: timeStr });
+    // #2144: mode replaces the driver-pair inference entirely - switching mode never touches any
+    // field value, it just changes which field compute() solves for next. Recompute immediately
+    // so the newly-hidden field's state (and the result block below) reflect the new mode right
+    // away, using whatever the other two fields currently hold.
+    useEffect(() => {
+        // See skipModeEffectRecompute's declaration above - handleTrailSelect already set every
+        // field deliberately (using unrounded trail data) before switching mode; recomputing here
+        // too would clobber that with a less precise value derived from the rounded strings.
+        if (skipModeEffectRecompute.current) {
+            skipModeEffectRecompute.current = false;
+            return;
         }
+        compute(mode, paceStr, distanceStr, timeStr, true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mode]);
 
-        if (nextTouched !== touched) setTouched(nextTouched);
-        if (nextEverTouched !== everTouched) setEverTouched(nextEverTouched);
-        if (nextDrivers !== drivers) setDrivers(nextDrivers);
-        return nextDrivers;
+    const handleModeChange = (_: React.MouseEvent<HTMLElement>, newMode: Mode | null) => {
+        if (!newMode) return;
+        setMode(newMode);
     };
 
     const handlePaceChange = (val: string) => {
         setPaceStr(val);
-        const nextDrivers = promote('pace', val);
-        const derived = derivedFieldOf(nextDrivers);
-        // #2135: clearing Pace promotes it straight into the derived slot (see promote()), so it
-        // must recompute too - not just the two other fields - or it's left permanently blank
-        // even though the other two still hold valid values. compute() itself already no-ops
-        // correctly when one of the *other* two is blank/unparseable, so calling it unconditionally
-        // here is safe - it only ever (re)writes `derived`, never the field the user is editing
-        // unless that's exactly the field that got promoted into `derived` above.
-        compute(derived, val, distanceStr, timeStr);
+        compute(mode, val, distanceStr, timeStr);
     };
 
     const handleDistanceChange = (val: string) => {
         setDistanceStr(val);
-        const nextDrivers = promote('distance', val);
-        const derived = derivedFieldOf(nextDrivers);
-        compute(derived, paceStr, val, timeStr);
+        compute(mode, paceStr, val, timeStr);
     };
 
     const handleTimeChange = (val: string) => {
         setTimeStr(val);
-        const nextDrivers = promote('time', val);
-        const derived = derivedFieldOf(nextDrivers);
-        compute(derived, paceStr, distanceStr, val);
+        compute(mode, paceStr, distanceStr, val);
     };
 
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
@@ -365,34 +297,17 @@ export default function PaceCalculator() {
         const d = unit === 'mi' ? km / MI_TO_KM : km;
         const dStr = d % 1 === 0 ? d.toString() : d.toFixed(2);
         setDistanceStr(dStr);
-        const nextDrivers = promote('distance', dStr);
-        const derived = derivedFieldOf(nextDrivers);
-        compute(derived, paceStr, dStr, timeStr);
+        compute(mode, paceStr, dStr, timeStr);
     };
 
+    // #2144: each example chip is only ever shown while `mode` already matches its blank field
+    // (see the examples array in the JSX below), so compute(mode, ...) always solves for exactly
+    // that blank field here - no driver bookkeeping needed.
     const applyExample = (pace: string, distance: string, time: string) => {
         setPaceStr(pace);
         setDistanceStr(distance);
         setTimeStr(time);
-        // Each example always leaves exactly one field blank - the two
-        // filled fields are the given inputs, the blank one is derived.
-        // Set the driver pair explicitly from that rather than promoting
-        // one field at a time, since all three fields change together here.
-        const nextDrivers: [Field, Field] = !pace ? ['distance', 'time']
-            : !time ? ['pace', 'distance']
-            : ['pace', 'time'];
-        setDrivers(nextDrivers);
-        const nextTouched: Touched = {
-            pace: nextDrivers.includes('pace'),
-            distance: nextDrivers.includes('distance'),
-            time: nextDrivers.includes('time'),
-        };
-        setTouched(nextTouched);
-        // #2137: an example's two filled fields are genuine given inputs, same as if the user had
-        // typed them directly - everTouched must latch true for them too, or the very next
-        // clear/self-heal/retype chain could misjudge them as "never really driven".
-        setEverTouched(nextTouched);
-        compute(derivedFieldOf(nextDrivers), pace, distance, time);
+        compute(mode, pace, distance, time);
     };
 
     const handleTrailSelect = (_: unknown, trail: TrailOption | null) => {
@@ -422,15 +337,15 @@ export default function PaceCalculator() {
 
         if (gain > 0) setTrailOpen(true);
 
-        // Distance (from the trail) and time (estimated below) are the given
-        // inputs here; pace is always the derived display value. Set this
-        // explicitly rather than promoting one field at a time, since both
-        // distance and time are being filled together.
-        setDrivers(['distance', 'time']);
-        setTouched({ pace: false, distance: true, time: true });
-        // #2137: Distance+Time are genuine given inputs here (filled from the trail picker/the
-        // estimate below), not self-healed - latch everTouched the same way, mirroring applyExample().
-        setEverTouched({ pace: false, distance: true, time: true });
+        // Distance (from the trail) and time (estimated below) are the given inputs here; pace is
+        // always the derived display value - switch explicitly into Pace mode so the toggle
+        // reflects that (the trail picker itself is hidden in Distance mode, so mode is never
+        // already 'distance' here). Only arm the skip-flag when this actually changes mode (i.e.
+        // the effect below will actually fire) - if mode is already 'pace', setMode is a no-op and
+        // the effect never runs, so an unconditionally-armed flag would wrongly suppress the next
+        // *real* mode-change effect run instead (e.g. the user then clicking Time or Distance).
+        if (mode !== 'pace') skipModeEffectRecompute.current = true;
+        setMode('pace');
 
         // Estimate time from distance + elevation + activity type
         const estMinutes = estimateDurationMinutes(trail.distance * 1000, trail.elevationGain, trail.activityType);
@@ -452,9 +367,7 @@ export default function PaceCalculator() {
         const stepped = Math.max(0.25, current + direction * (5 / 60)); // step by 5 seconds
         const newPace = formatPace(stepped);
         setPaceStr(newPace);
-        const nextDrivers = promote('pace', newPace);
-        const derived = derivedFieldOf(nextDrivers);
-        compute(derived, newPace, distanceStr, timeStr);
+        compute(mode, newPace, distanceStr, timeStr);
     };
 
     const stepDistance = (direction: 1 | -1) => {
@@ -462,9 +375,7 @@ export default function PaceCalculator() {
         const stepped = Math.max(0, current + direction);
         const newDist = stepped % 1 === 0 ? stepped.toString() : stepped.toFixed(2);
         setDistanceStr(newDist);
-        const nextDrivers = promote('distance', newDist);
-        const derived = derivedFieldOf(nextDrivers);
-        compute(derived, paceStr, newDist, timeStr);
+        compute(mode, paceStr, newDist, timeStr);
     };
 
     const stepTime = (direction: 1 | -1) => {
@@ -472,9 +383,7 @@ export default function PaceCalculator() {
         const stepped = Math.max(1, current + direction); // step by 1 minute
         const newTime = formatTime(stepped);
         setTimeStr(newTime);
-        const nextDrivers = promote('time', newTime);
-        const derived = derivedFieldOf(nextDrivers);
-        compute(derived, paceStr, distanceStr, newTime);
+        compute(mode, paceStr, distanceStr, newTime);
     };
 
     const stepElevation = (direction: 1 | -1) => {
@@ -530,6 +439,33 @@ export default function PaceCalculator() {
         }
     }
 
+    // #2144: the result block below the mode selector always shows whichever field `mode` names,
+    // bolded, plus a sentence template built from the other two values (each carrying its own
+    // unit, since the templates only have one placeholder per value). Falls back to an em dash
+    // when the other two don't yet resolve to a real value.
+    const paceDisplay = paceStr ? `${paceStr}/${unit}` : '—';
+    const distanceDisplay = distanceStr ? `${distanceStr} ${unit}` : '—';
+    // #2144 follow-up: the result block shows a human-readable time ("22 min 30 sec") rather than
+    // the raw colon string - parsed back to minutes so formatTimeHuman() can build it cleanly,
+    // rather than string-manipulating the "h:mm:ss"/"m:ss" format. formatTime() itself (colon
+    // based) is untouched and still backs the editable Time field, the splits table, and the
+    // trail-adjustment panel.
+    const timeMinutes = parseTime(timeStr);
+    const timeDisplay = timeMinutes !== null
+        ? formatTimeHuman(timeMinutes, {
+            hr: t('tools.paceCalc.timeUnitHr'),
+            min: t('tools.paceCalc.timeUnitMin'),
+            sec: t('tools.paceCalc.timeUnitSec'),
+        })
+        : '—';
+    const resultValue = mode === 'pace' ? paceDisplay : mode === 'distance' ? distanceDisplay : timeDisplay;
+    const resultSentenceKey = mode === 'pace' ? 'resultPace' : mode === 'distance' ? 'resultDistance' : 'resultTime';
+    const resultSentence = t(`tools.paceCalc.${resultSentenceKey}`, {
+        pace: paceDisplay,
+        distance: distanceDisplay,
+        time: timeDisplay,
+    });
+
     const handleReset = () => {
         setPaceStr('');
         setDistanceStr('');
@@ -540,9 +476,7 @@ export default function PaceCalculator() {
         setSelectedTrail(null);
         setTrailInputValue('');
         setTrailOpen(false);
-        setDrivers(DEFAULT_DRIVERS);
-        setTouched(DEFAULT_TOUCHED);
-        setEverTouched(DEFAULT_TOUCHED); // #2137: AC5 (#2105) - no leftover driver state post-reset.
+        // #2144: mode is left as-is on Reset - it clears field values, not the user's mode choice.
     };
 
     return (
@@ -568,16 +502,37 @@ export default function PaceCalculator() {
                     </Box>
                 </Box>
 
-                {/* Example scenarios */}
+                {/* Mode selector (#2144) - explicit choice of which field is solved for, replacing
+                    the old driver-pair inference. Switching mode never clears any field value. */}
+                <ToggleButtonGroup
+                    value={mode}
+                    exclusive
+                    onChange={handleModeChange}
+                    size="small"
+                    fullWidth
+                    sx={{ mb: 2 }}
+                >
+                    <ToggleButton value="pace">{t('tools.paceCalc.mode.pace')}</ToggleButton>
+                    <ToggleButton value="distance">{t('tools.paceCalc.mode.distance')}</ToggleButton>
+                    <ToggleButton value="time">{t('tools.paceCalc.mode.time')}</ToggleButton>
+                </ToggleButtonGroup>
+
+                {/* Result block - always in the same position, directly below the mode selector. */}
+                <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, mb: 2 }} data-testid="pace-calc-result">
+                    <Typography variant="h6" fontFamily="monospace" fontWeight={700} data-testid="pace-calc-result-value">
+                        {resultValue}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                        {resultSentence}
+                    </Typography>
+                </Box>
+
+                {/* Example scenarios - each only shown while `mode` matches its blank field. */}
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-                    {[
-                        { label: t('tools.paceCalc.examples.paceFor10k'),  pace: '',      distance: '10',           time: '50:00' },
-                        { label: t('tools.paceCalc.examples.timeForHalf'), pace: '4:20',  distance: '21.0975',      time: ''      },
-                        { label: t('tools.paceCalc.examples.distIn1h'),    pace: '5:30',  distance: '',             time: '1:00:00' },
-                    ].map(ex => (
+                    {EXAMPLES.filter(ex => ex.mode === mode).map(ex => (
                         <Chip
-                            key={ex.label}
-                            label={ex.label}
+                            key={ex.key}
+                            label={t(`tools.paceCalc.examples.${ex.key}`)}
                             size="small"
                             variant="outlined"
                             onClick={() => applyExample(ex.pace, ex.distance, ex.time)}
@@ -587,141 +542,158 @@ export default function PaceCalculator() {
                 </Box>
 
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <TextField
-                        label={t('tools.paceCalc.pace', { unit: unit === 'km' ? 'km' : 'mi' })}
-                        placeholder="5:30"
-                        value={paceStr}
-                        onChange={(e) => handlePaceChange(e.target.value)}
-                        helperText={t('tools.paceCalc.paceHelp')}
-                        fullWidth
-                        data-testid="field-pace"
-                        {...derivedCueSx('pace')}
-                        InputProps={{
-                            endAdornment: (
-                                <InputAdornment position="end">
-                                    <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                        <IconButton data-testid="pace-step-up" size="small" onClick={() => stepPace(-1)} sx={{ p: 0 }}>
-                                            <KeyboardArrowUp sx={{ fontSize: 18 }} />
-                                        </IconButton>
-                                        <IconButton data-testid="pace-step-down" size="small" onClick={() => stepPace(1)} sx={{ p: 0 }}>
-                                            <KeyboardArrowDown sx={{ fontSize: 18 }} />
-                                        </IconButton>
-                                    </Box>
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
-                    <TimeSlider
-                        value={paceStr}
-                        onChange={handlePaceChange}
-                        min={120}
-                        max={540}
-                        step={5}
-                        parseTime={parseTime}
-                    />
-
-                    {trailOptions.length > 0 && (
-                        <Autocomplete
-                            options={trailOptions}
-                            value={selectedTrail}
-                            onChange={handleTrailSelect}
-                            inputValue={trailInputValue}
-                            onInputChange={(_, v) => setTrailInputValue(v)}
-                            getOptionLabel={(o) => o.name}
-                            renderOption={(props, option) => (
-                                <li {...props} key={option.name}>
-                                    <Box sx={{ width: '100%' }}>
-                                        <Typography variant="body2">{option.name}</Typography>
-                                        <Typography variant="caption" color="text.secondary">
-                                            {option.distance.toFixed(1)} km · ↑{Math.round(option.elevationGain)}m
-                                        </Typography>
-                                    </Box>
-                                </li>
-                            )}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    label={t('tools.paceCalc.pickTrail')}
-                                    placeholder={t('tools.paceCalc.searchTrail')}
-                                    size="small"
-                                />
-                            )}
-                            size="small"
-                            clearOnBlur={false}
-                        />
+                    {/* Pace mode solves for Pace - hide the field (and its slider) entirely rather
+                        than just disable it, so the DOM reflects the explicit mode choice. The
+                        faint background (theme token, so it still reads correctly in dark mode)
+                        groups the field with its slider as one visual block. */}
+                    {mode !== 'pace' && (
+                        <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <TextField
+                                label={t('tools.paceCalc.pace', { unit: unit === 'km' ? 'km' : 'mi' })}
+                                placeholder="5:30"
+                                value={paceStr}
+                                onChange={(e) => handlePaceChange(e.target.value)}
+                                helperText={t('tools.paceCalc.paceHelp')}
+                                fullWidth
+                                data-testid="field-pace"
+                                InputProps={{
+                                    endAdornment: (
+                                        <InputAdornment position="end">
+                                            <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                                <IconButton data-testid="pace-step-up" size="small" onClick={() => stepPace(-1)} sx={{ p: 0 }}>
+                                                    <KeyboardArrowUp sx={{ fontSize: 18 }} />
+                                                </IconButton>
+                                                <IconButton data-testid="pace-step-down" size="small" onClick={() => stepPace(1)} sx={{ p: 0 }}>
+                                                    <KeyboardArrowDown sx={{ fontSize: 18 }} />
+                                                </IconButton>
+                                            </Box>
+                                        </InputAdornment>
+                                    ),
+                                }}
+                            />
+                            <TimeSlider
+                                value={paceStr}
+                                onChange={handlePaceChange}
+                                min={120}
+                                max={540}
+                                step={5}
+                                parseTime={parseTime}
+                            />
+                        </Box>
                     )}
 
-                    <Box>
-                        <TextField
-                            label={t('tools.paceCalc.distance', { unit })}
-                            placeholder="10"
-                            value={distanceStr}
-                            onChange={(e) => handleDistanceChange(e.target.value)}
-                            fullWidth
-                            data-testid="field-distance"
-                            {...derivedCueSx('distance')}
-                            inputProps={{ inputMode: 'decimal' }}
-                            InputProps={{
-                                endAdornment: (
-                                    <InputAdornment position="end">
-                                        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                            <IconButton data-testid="distance-step-up" size="small" onClick={() => stepDistance(1)} sx={{ p: 0 }}>
-                                                <KeyboardArrowUp sx={{ fontSize: 18 }} />
-                                            </IconButton>
-                                            <IconButton data-testid="distance-step-down" size="small" onClick={() => stepDistance(-1)} sx={{ p: 0 }}>
-                                                <KeyboardArrowDown sx={{ fontSize: 18 }} />
-                                            </IconButton>
-                                        </Box>
-                                    </InputAdornment>
-                                ),
-                            }}
-                        />
-                        <Box sx={{ display: 'flex', gap: 0.5, mt: 1, flexWrap: 'nowrap', overflowX: 'auto', pb: 0.5 }}>
-                            {PRESETS.map(p => (
-                                <Chip
-                                    key={p.key}
-                                    label={t(`tools.paceCalc.presets.${p.key}`)}
+                    {/* Distance mode solves for Distance - hide the trail picker, the field, and
+                        the preset pills entirely, not just the field. All three share one faint
+                        background block since they're all ways of providing the same value. */}
+                    {mode !== 'distance' && (
+                        <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {trailOptions.length > 0 && (
+                                <Autocomplete
+                                    options={trailOptions}
+                                    value={selectedTrail}
+                                    onChange={handleTrailSelect}
+                                    inputValue={trailInputValue}
+                                    onInputChange={(_, v) => setTrailInputValue(v)}
+                                    getOptionLabel={(o) => o.name}
+                                    renderOption={(props, option) => (
+                                        <li {...props} key={option.name}>
+                                            <Box sx={{ width: '100%' }}>
+                                                <Typography variant="body2">{option.name}</Typography>
+                                                <Typography variant="caption" color="text.secondary">
+                                                    {option.distance.toFixed(1)} km · ↑{Math.round(option.elevationGain)}m
+                                                </Typography>
+                                            </Box>
+                                        </li>
+                                    )}
+                                    renderInput={(params) => (
+                                        <TextField
+                                            {...params}
+                                            label={t('tools.paceCalc.pickTrail')}
+                                            placeholder={t('tools.paceCalc.searchTrail')}
+                                            size="small"
+                                        />
+                                    )}
                                     size="small"
-                                    variant="outlined"
-                                    onClick={() => handlePreset(p.km)}
-                                    sx={{ cursor: 'pointer' }}
+                                    clearOnBlur={false}
                                 />
-                            ))}
+                            )}
+                            <Box>
+                                <TextField
+                                    label={t('tools.paceCalc.distance', { unit })}
+                                    placeholder="10"
+                                    value={distanceStr}
+                                    onChange={(e) => handleDistanceChange(e.target.value)}
+                                    fullWidth
+                                    data-testid="field-distance"
+                                    inputProps={{ inputMode: 'decimal' }}
+                                    InputProps={{
+                                        endAdornment: (
+                                            <InputAdornment position="end">
+                                                <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                                    <IconButton data-testid="distance-step-up" size="small" onClick={() => stepDistance(1)} sx={{ p: 0 }}>
+                                                        <KeyboardArrowUp sx={{ fontSize: 18 }} />
+                                                    </IconButton>
+                                                    <IconButton data-testid="distance-step-down" size="small" onClick={() => stepDistance(-1)} sx={{ p: 0 }}>
+                                                        <KeyboardArrowDown sx={{ fontSize: 18 }} />
+                                                    </IconButton>
+                                                </Box>
+                                            </InputAdornment>
+                                        ),
+                                    }}
+                                />
+                                <Box sx={{ display: 'flex', gap: 0.5, mt: 1, flexWrap: 'nowrap', overflowX: 'auto', pb: 0.5 }}>
+                                    {PRESETS.map(p => (
+                                        <Chip
+                                            key={p.key}
+                                            label={t(`tools.paceCalc.presets.${p.key}`)}
+                                            size="small"
+                                            variant="outlined"
+                                            onClick={() => handlePreset(p.km)}
+                                            sx={{ cursor: 'pointer' }}
+                                        />
+                                    ))}
+                                </Box>
+                            </Box>
                         </Box>
-                    </Box>
+                    )}
 
-                    <TextField
-                        label={t('tools.paceCalc.time')}
-                        placeholder="55:00"
-                        value={timeStr}
-                        onChange={(e) => handleTimeChange(e.target.value)}
-                        helperText={t('tools.paceCalc.timeHelp')}
-                        data-testid="field-time"
-                        {...derivedCueSx('time')}
-                        fullWidth
-                        InputProps={{
-                            endAdornment: (
-                                <InputAdornment position="end">
-                                    <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                        <IconButton data-testid="time-step-up" size="small" onClick={() => stepTime(1)} sx={{ p: 0 }}>
-                                            <KeyboardArrowUp sx={{ fontSize: 18 }} />
-                                        </IconButton>
-                                        <IconButton data-testid="time-step-down" size="small" onClick={() => stepTime(-1)} sx={{ p: 0 }}>
-                                            <KeyboardArrowDown sx={{ fontSize: 18 }} />
-                                        </IconButton>
-                                    </Box>
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
-                    <TimeSlider
-                        value={timeStr}
-                        onChange={handleTimeChange}
-                        min={dist ? Math.max(60, Math.round(dist * 2.5 * 60)) : 300}
-                        max={dist ? Math.round(dist * 12 * 60) : 43200}
-                        step={dist && dist <= 10 ? 5 : 15}
-                        parseTime={parseTime}
-                    />
+                    {/* Time mode solves for Time - hide the field (and its slider) entirely. Same
+                        faint background treatment as the Pace and Distance groups above. */}
+                    {mode !== 'time' && (
+                        <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <TextField
+                                label={t('tools.paceCalc.time')}
+                                placeholder="55:00"
+                                value={timeStr}
+                                onChange={(e) => handleTimeChange(e.target.value)}
+                                helperText={t('tools.paceCalc.timeHelp')}
+                                data-testid="field-time"
+                                fullWidth
+                                InputProps={{
+                                    endAdornment: (
+                                        <InputAdornment position="end">
+                                            <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                                <IconButton data-testid="time-step-up" size="small" onClick={() => stepTime(1)} sx={{ p: 0 }}>
+                                                    <KeyboardArrowUp sx={{ fontSize: 18 }} />
+                                                </IconButton>
+                                                <IconButton data-testid="time-step-down" size="small" onClick={() => stepTime(-1)} sx={{ p: 0 }}>
+                                                    <KeyboardArrowDown sx={{ fontSize: 18 }} />
+                                                </IconButton>
+                                            </Box>
+                                        </InputAdornment>
+                                    ),
+                                }}
+                            />
+                            <TimeSlider
+                                value={timeStr}
+                                onChange={handleTimeChange}
+                                min={dist ? Math.max(60, Math.round(dist * 2.5 * 60)) : 300}
+                                max={dist ? Math.round(dist * 12 * 60) : 43200}
+                                step={dist && dist <= 10 ? 5 : 15}
+                                parseTime={parseTime}
+                            />
+                        </Box>
+                    )}
                 </Box>
             </Paper>
 
