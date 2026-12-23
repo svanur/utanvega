@@ -383,6 +383,33 @@ describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', 
     });
 });
 
+// PR #2151 review (pullrequestreview-6479323386): handleUnitToggle's compute() call above was
+// missing preserveIfDerivedHasValue=true, unlike the mode-change effect's own compute() call
+// (which has always passed it, since #2144/#2145). Without it, toggling units while sitting in
+// the "preserved, incomplete" state from the test above - mode's own field already holds a value
+// kept across an earlier mode switch, but the other two fields are still too incomplete for
+// compute() to derive anything fresh - blanked that preserved value a second time, on a toggle
+// that never touched it.
+describe('PaceCalculator unit toggle does not erase a preserved-but-incomplete result (PR #2151 review)', () => {
+    it('keeps a value preserved across a mode switch intact after a unit toggle, when the other two fields are still blank', () => {
+        renderCalc(); // Time mode (default) - Pace is an editable input here, not yet derived
+        fireEvent.change(paceField()!, { target: { value: '5:00' } });
+        // Distance and Time are both still blank - switching modes can only preserve Pace, not
+        // derive it fresh (same setup as the "mode switch preserves a value..." test above).
+
+        fireEvent.click(modeButton('Pace'));
+        expect(resultValue().textContent).toBe('5:00/km'); // preserved, per existing #2144/#2145 behavior
+
+        fireEvent.click(screen.getByRole('button', { name: 'mi' }));
+
+        // Distance/Time are still blank, so there's nothing to convert Pace from - the preserved
+        // value must simply survive the toggle unchanged, not get wiped back to blank.
+        expect(resultValue().textContent).toBe('5:00/mi');
+        expect(distanceField()!.value).toBe('');
+        expect(timeField()!.value).toBe('');
+    });
+});
+
 // #2151 review (discussion_r5032297100): the #2150 fix above (isDerivedConsistent) compares a
 // loaded triple's own values against each other, with a tolerance calibrated for a single value's
 // own formatTime/formatPace/toFixed(2) rounding. handleUnitToggle used to convert pace and

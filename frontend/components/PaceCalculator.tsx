@@ -354,7 +354,12 @@ export default function PaceCalculator() {
         // construction instead of independently converted-and-rounded. timeStr is unit-independent
         // and never needs converting, but still gets recomputed via compute() when mode === 'time'
         // for the same reason - exact consistency by construction, not by hoping two independent
-        // roundings happen to agree.
+        // roundings happen to agree. Passes preserveIfDerivedHasValue=true below (PR #2151 review,
+        // vercel[bot] on pullrequestreview-6479323386): if the other two fields are still
+        // incomplete (the #2144/#2145 "preserved, incomplete" state - mode's own field already
+        // holds a value typed before an earlier mode switch, preserved rather than blanked),
+        // compute() can't derive a fresh value here either, and without this flag its blank-check
+        // would erase that preserved value a second time, on a unit toggle that never touched it.
         let newPaceStr = paceStr;
         let newDistanceStr = distanceStr;
 
@@ -371,7 +376,7 @@ export default function PaceCalculator() {
         setUnit(newUnit);
         setPaceStr(newPaceStr);
         setDistanceStr(newDistanceStr);
-        compute(mode, newPaceStr, newDistanceStr, timeStr);
+        compute(mode, newPaceStr, newDistanceStr, timeStr, true);
     };
 
     const handlePreset = (km: number) => {
