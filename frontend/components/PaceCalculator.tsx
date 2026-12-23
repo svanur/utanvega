@@ -337,20 +337,41 @@ export default function PaceCalculator() {
     };
 
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
-        if (!newUnit) return;
+        if (!newUnit || newUnit === unit) return;
         const pace = parseTime(paceStr);
         const dist = parseDistance(distanceStr);
+
+        // #2151 review (discussion_r5032297100): converting pace AND distance independently here,
+        // regardless of `mode`, rounds both to their own precision (formatPace to the nearest
+        // second, distance via toFixed(2)) - even when they started out perfectly consistent,
+        // converting both by the same factor and then rounding each separately can leave them
+        // inconsistent with each other by more than isDerivedConsistent()'s tolerance (that
+        // tolerance was calibrated for a single value's own rounding, not for two independently-
+        // rounded converted values compounding). A shared link produced right after a toggle could
+        // then get silently "corrected" on reload to a value different from what the toggle itself
+        // produced. Fix: convert only the two fields `mode` treats as given (never the field mode
+        // derives), then recompute the derived field fresh via compute() so it's consistent by
+        // construction instead of independently converted-and-rounded. timeStr is unit-independent
+        // and never needs converting, but still gets recomputed via compute() when mode === 'time'
+        // for the same reason - exact consistency by construction, not by hoping two independent
+        // roundings happen to agree.
+        let newPaceStr = paceStr;
+        let newDistanceStr = distanceStr;
 
         if (newUnit === 'mi' && unit === 'km') {
             // #2116: `if (dist)` treated a literal 0 distance the same as absent, skipping the
             // conversion - dist === 0 is a real value here (see parseDistance()) and must convert too.
-            if (dist !== null) setDistanceStr((dist / MI_TO_KM).toFixed(2));
-            if (pace) setPaceStr(formatPace(pace * MI_TO_KM));
+            if (mode !== 'distance' && dist !== null) newDistanceStr = (dist / MI_TO_KM).toFixed(2);
+            if (mode !== 'pace' && pace) newPaceStr = formatPace(pace * MI_TO_KM);
         } else if (newUnit === 'km' && unit === 'mi') {
-            if (dist !== null) setDistanceStr((dist * MI_TO_KM).toFixed(2));
-            if (pace) setPaceStr(formatPace(pace / MI_TO_KM));
+            if (mode !== 'distance' && dist !== null) newDistanceStr = (dist * MI_TO_KM).toFixed(2);
+            if (mode !== 'pace' && pace) newPaceStr = formatPace(pace / MI_TO_KM);
         }
+
         setUnit(newUnit);
+        setPaceStr(newPaceStr);
+        setDistanceStr(newDistanceStr);
+        compute(mode, newPaceStr, newDistanceStr, timeStr);
     };
 
     const handlePreset = (km: number) => {

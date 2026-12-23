@@ -382,3 +382,39 @@ describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', 
         expect(paceField()!.value).toBe('8:03');
     });
 });
+
+// #2151 review (discussion_r5032297100): the #2150 fix above (isDerivedConsistent) compares a
+// loaded triple's own values against each other, with a tolerance calibrated for a single value's
+// own formatTime/formatPace/toFixed(2) rounding. handleUnitToggle used to convert pace and
+// distance independently and leave the field `mode` treats as derived untouched (Time mode) or
+// also independently hand-rounded (Pace/Distance mode) - either way, two separately-rounded
+// converted values can disagree with each other by more than that tolerance even when nothing was
+// ever mathematically wrong, so a link shared right after a toggle got its own result silently
+// rewritten by the #2150 check on the very next load. Fixed by never hand-rounding the field
+// `mode` derives - it's recomputed fresh via compute() instead, so it's consistent by construction.
+describe('PaceCalculator unit toggle produces internally-consistent links (#2151)', () => {
+    it('does not let a reload "correct" the Time-mode result a km->mi toggle just produced', () => {
+        // Marathon distance and a non-round pace are what exposes this: 4:17/km * 42.195 km =
+        // 3:00:44. Converting pace and distance to mi independently and rounding each
+        // (formatPace to the nearest second, distance via toFixed(2)) gives 6:54/mi and 26.22 mi -
+        // which imply 3:00:55, ~11 seconds off from the untouched 3:00:44 that the old code left
+        // in place, well past isDerivedConsistent()'s ~1-second tolerance for Time mode.
+        renderCalc(['/tools/pace-calculator?calc=time&pace=4-17&dist=42.195']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'mi' }));
+
+        expect(paceField()!.value).toBe('6:54');
+        expect(distanceField()!.value).toBe('26.22');
+        const resultAfterToggle = resultValue().textContent;
+
+        // Reload: mount a fresh instance from the exact URL the toggle itself just produced (this
+        // is what sharing the link right after toggling units, then opening it again, looks like).
+        const search = locationSearch();
+        cleanup();
+        renderCalc([`/tools/pace-calculator${search}`]);
+
+        // The #2150 consistency check must find this triple consistent and leave it alone, not
+        // "correct" it to a different value than the toggle itself produced.
+        expect(resultValue().textContent).toBe(resultAfterToggle);
+    });
+});
