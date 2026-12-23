@@ -392,6 +392,36 @@ describe('PaceCalculator mode-change effect does not also fire on mount (#2147)'
         renderCalc(['/tools/pace-calculator?calc=distance&pace=0-00&time=50-00&dist=999']);
         expect(resultValue().textContent).toBe('—'); // blanked - em dash, not the stale "999"
     });
+
+    // #2156: the two #2153 tests above only exercise the zero-divisor sub-branches
+    // (PaceCalculator.tsx:256/264) via the mount-time isDerivedConsistent() path, never via an
+    // actual mode switch - so neither ever calls compute() with preserveIfDerivedHasValue=true,
+    // which is the condition those sub-branches are supposed to ignore. These two switch mode
+    // instead of loading a URL, with a just-typed, non-blank value already sitting in the
+    // about-to-be-derived field - exactly the case preserveIfDerivedHasValue exists to protect
+    // elsewhere in compute() (see the mode-switch-preserves-value test above), and exactly what
+    // the zero-divisor sub-branches must still blank despite that flag being true.
+    it('mode switch to Pace still blanks pace on a zero-distance divisor, ignoring preserveIfDerivedHasValue (#2156)', () => {
+        renderCalc(); // Time mode (default) - Pace and Distance are both editable here
+        fireEvent.change(paceField()!, { target: { value: '5:00' } }); // non-blank: preserve would protect this if wrongly applied
+        fireEvent.change(distanceField()!, { target: { value: '0' } }); // literal zero divisor, not missing data
+
+        fireEvent.click(modeButton('Pace'));
+
+        expect(paceField()).toBeNull();
+        expect(resultValue().textContent).toBe('—'); // blanked, not the preserved "5:00"
+    });
+
+    it('mode switch to Distance still blanks distance on a zero-pace divisor, ignoring preserveIfDerivedHasValue (#2156)', () => {
+        renderCalc(); // Time mode (default) - Pace and Distance are both editable here
+        fireEvent.change(paceField()!, { target: { value: '0:00' } }); // literal zero divisor, not missing data
+        fireEvent.change(distanceField()!, { target: { value: '10' } }); // non-blank: preserve would protect this if wrongly applied
+
+        fireEvent.click(modeButton('Distance'));
+
+        expect(distanceField()).toBeNull();
+        expect(resultValue().textContent).toBe('—'); // blanked, not the preserved "10"
+    });
 });
 
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
