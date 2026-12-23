@@ -354,6 +354,26 @@ describe('PaceCalculator mode-change effect does not also fire on mount (#2147)'
         renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00&dist=999']);
         expect(resultValue().textContent).toBe('10.00 km');
     });
+
+    // #2152: the #2150 fix above only exercised isDerivedConsistent()'s `distance` branch - its
+    // `pace` and `time` branches (same function, PaceCalculator.tsx:272-287) had no coverage of
+    // their own, so a refactor of either could silently stop correcting a mount-time
+    // contradiction in Pace/Time mode without any test failing. pace=999 here is non-blank (so
+    // the blank-check alone wouldn't trigger a recompute) and contradicts what dist=10/time=50:00
+    // actually imply (5:00/km) - only isDerivedConsistent()'s `pace` branch catches that and
+    // forces the compute() call that corrects it.
+    it('corrects an internally-inconsistent Pace-mode value loaded from the URL (#2152)', () => {
+        renderCalc(['/tools/pace-calculator?calc=pace&dist=10&time=50-00&pace=999']);
+        expect(resultValue().textContent).toBe('5:00/km');
+    });
+
+    // Same as above for the `time` branch: time=999-00 is non-blank and contradicts what
+    // pace=5:00/dist=10 actually imply (50:00) - only isDerivedConsistent()'s `time` branch
+    // catches that and forces the correcting compute() call.
+    it('corrects an internally-inconsistent Time-mode value loaded from the URL (#2152)', () => {
+        renderCalc(['/tools/pace-calculator?calc=time&pace=5-00&dist=10&time=999-00']);
+        expect(resultValue().textContent).toBe('50 min 0 sec');
+    });
 });
 
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
