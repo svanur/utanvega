@@ -164,14 +164,21 @@ export default function PaceCalculator() {
     // tell that effect "skip your recompute once, I already set every field deliberately."
     const skipModeEffectRecompute = useRef(false);
 
-    // #2147: the mode-change effect below has `[mode]` as its dependency array, which also fires
-    // it once on mount, not only on mode changes. On mount, paceStr/distanceStr/timeStr are
-    // whatever the `pace`/`dist`/`time` URL params (or blank defaults) already produced - and
-    // compute()'s formatting isn't always a no-op round-trip on an already-consistent triple (its
-    // Distance branch always applies `.toFixed(2)`, so a shared link's `dist=10` would silently
-    // become "10.00" on load, and the URL-sync effect would then rewrite the URL to match, even
-    // though the user did nothing). Skip the effect's first run the same way
-    // skipModeEffectRecompute above skips the trail-picker's deliberate-value case.
+    // #2147, #2148 review: the mode-change effect below has `[mode]` as its dependency array,
+    // which also fires it once on mount, not only on mode changes. On mount, paceStr/distanceStr/
+    // timeStr are whatever the `pace`/`dist`/`time` URL params (or blank defaults) already
+    // produced. compute()'s formatting isn't always a no-op round-trip on an already-consistent
+    // triple (its Distance branch always applies `.toFixed(2)`, so a shared link's `dist=10` would
+    // silently become "10.00" on load, and the URL-sync effect would then rewrite the URL to
+    // match, even though the user did nothing) - and note that compute()'s own
+    // preserveIfDerivedHasValue flag doesn't guard against this: it only stops the derived field
+    // from being *blanked*, not from being *overwritten* with a freshly-formatted value when the
+    // other two fields are both already valid (see its branches above). So the mount-time run
+    // below checks the derived field's blankness itself, before ever calling compute(), rather
+    // than delegating that decision to the flag. The ordinary case - a shared link supplying only
+    // the two given fields for the current mode, derived field blank - still needs its result
+    // computed on load (PR #2148 discussion_r5007697748), so skip compute() only when the derived
+    // field already holds a real value to preserve.
     const isInitialMount = useRef(true);
 
     useEffect(() => {
@@ -255,10 +262,16 @@ export default function PaceCalculator() {
     // so the newly-hidden field's state (and the result block below) reflect the new mode right
     // away, using whatever the other two fields currently hold.
     useEffect(() => {
-        // See isInitialMount's declaration above - skip the mount-time run entirely, only react
-        // to an actual mode change.
+        // See isInitialMount's declaration above - on mount, only compute() if the derived field
+        // is actually blank (the shared-link case that needs its result filled in); if it already
+        // holds a real value, leave it exactly as loaded rather than letting compute() reformat
+        // it. Either way, never fall through to the unconditional mode-switch call below.
         if (isInitialMount.current) {
             isInitialMount.current = false;
+            const derivedStr = mode === 'pace' ? paceStr : mode === 'distance' ? distanceStr : timeStr;
+            if (derivedStr.trim() === '') {
+                compute(mode, paceStr, distanceStr, timeStr, true);
+            }
             return;
         }
         // See skipModeEffectRecompute's declaration above - handleTrailSelect already set every

@@ -337,6 +337,15 @@ describe('PaceCalculator mode-change effect does not also fire on mount (#2147)'
         renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00&dist=10']);
         expect(resultValue().textContent).toBe('10 km');
     });
+
+    // PR #2148 review, discussion_r5007697748: the fix above must not skip compute() outright on
+    // mount - the ordinary shared-link case gives only the two fields the current mode needs
+    // (dist blank here, since mode=distance), and the result block must still show a computed
+    // value on load rather than sitting blank until the user edits something.
+    it('computes the derived field on mount when only the two given fields are present in the URL', () => {
+        renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00']);
+        expect(resultValue().textContent).toBe('10.00 km');
+    });
 });
 
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
