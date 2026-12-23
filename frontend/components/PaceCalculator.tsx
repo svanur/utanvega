@@ -247,13 +247,21 @@ export default function PaceCalculator() {
             // #2112 follow-up: dist === 0 is now a representable value (see parseDistance()), but
             // dividing by it produces Infinity/NaN rather than a sane pace - blank instead.
             else if (time !== null && dist !== null && dist !== 0) setPaceStr(formatPace(time / dist));
-            else if (dist === 0 && !(preserveIfDerivedHasValue && !paceBlank)) setPaceStr('');
+            // #2153: this sub-branch used to carry the same preserveIfDerivedHasValue guard as the
+            // timeBlank||distBlank one above, copied from it rather than deliberately chosen - but
+            // it's reached only once both other fields are already non-blank (dist===0 is a literal
+            // value, not missing data), which is exactly the case the guard above exists for, not
+            // this one. Its sibling valid-compute branch just above never respects preserve either
+            // (see #2150/#2152), so this blank-on-zero-divisor shouldn't either.
+            else if (dist === 0) setPaceStr('');
         } else {
             if (paceBlank || timeBlank) { if (!(preserveIfDerivedHasValue && !distBlank)) setDistanceStr(''); }
             // Symmetric guard: pace === 0 is reachable via literal "0:00" (see parseTime()), and
             // time/pace would divide by zero the same way time/dist does above.
             else if (pace !== null && time !== null && pace !== 0) setDistanceStr((time / pace).toFixed(2));
-            else if (pace === 0 && !(preserveIfDerivedHasValue && !distBlank)) setDistanceStr('');
+            // #2153: symmetric with the pace branch's fix above - preserve only ever protected the
+            // missing-data (paceBlank||timeBlank) branch above, not this zero-divisor one.
+            else if (pace === 0) setDistanceStr('');
         }
     }, []);
 
@@ -274,15 +282,28 @@ export default function PaceCalculator() {
         const distVal = parseDistance(dVal);
         const timeVal = parseTime(tVal);
         if (m === 'time') {
+            // #2153: no zero carve-out needed here, unlike the pace/distance branches below -
+            // compute()'s time branch (:242-244) multiplies pace*dist rather than dividing, so
+            // paceVal === 0 or distVal === 0 are both fine, ordinary inputs to the formula right
+            // below (time === 0 is itself a perfectly representable, non-error result).
             if (paceVal === null || distVal === null || timeVal === null) return true; // can't check - leave to the blank/unparseable handling below
             return Math.abs(timeVal - paceVal * distVal) < 0.02; // ~1 second, formatTime's rounding
         }
         if (m === 'pace') {
-            if (timeVal === null || distVal === null || distVal === 0 || paceVal === null) return true;
+            if (timeVal === null || distVal === null || paceVal === null) return true;
+            // #2153: distVal === 0 used to fall into the "can't check, leave it" return above, same
+            // as distVal === null - but it isn't absent, it's a real divide-by-zero case, and
+            // compute()'s own pace branch (:249-250) always blanks pace for it. Report
+            // inconsistent so the mount check forces that same correction instead of leaving a
+            // stale non-blank pace from the URL on screen.
+            if (distVal === 0) return false;
             return Math.abs(paceVal - timeVal / distVal) < 0.02; // ~1 second, formatPace's rounding
         }
         // m === 'distance'
-        if (paceVal === null || timeVal === null || paceVal === 0 || distVal === null) return true;
+        if (paceVal === null || timeVal === null || distVal === null) return true;
+        // #2153: symmetric with the pace branch above - paceVal === 0 is a divide-by-zero case,
+        // not an absent value, and compute()'s distance branch (:255-256) always blanks for it.
+        if (paceVal === 0) return false;
         return Math.abs(distVal - timeVal / paceVal) < 0.01; // ~1 hundredth of a km, toFixed(2)'s rounding
     }
 

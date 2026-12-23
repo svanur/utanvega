@@ -374,6 +374,24 @@ describe('PaceCalculator mode-change effect does not also fire on mount (#2147)'
         renderCalc(['/tools/pace-calculator?calc=time&pace=5-00&dist=10&time=999-00']);
         expect(resultValue().textContent).toBe('50 min 0 sec');
     });
+
+    // #2153: dist=0 isn't blank - parseDistance() treats "0" as a real, representable value (see
+    // #2112/#2116) - so the blank-check above never fires here either, yet dividing by it is
+    // exactly the divide-by-zero case compute()'s own pace branch (PaceCalculator.tsx:249-250)
+    // already blanks on a direct edit. isDerivedConsistent()'s pace branch used to early-return
+    // true ("nothing to correct") on this same zero, leaving the stale pace=999 from the URL
+    // showing on load instead of blank.
+    it('blanks a Pace-mode value on load when the URL\'s own dist=0 makes it divide-by-zero (#2153)', () => {
+        renderCalc(['/tools/pace-calculator?calc=pace&dist=0&time=50-00&pace=999']);
+        expect(resultValue().textContent).toBe('—'); // blanked - em dash, not the stale "999"
+    });
+
+    // Symmetric case for the distance branch (PaceCalculator.tsx:255-256): pace=0 is reachable via
+    // literal "0:00" (see parseTime()), and time/pace divides by zero the same way time/dist does.
+    it('blanks a Distance-mode value on load when the URL\'s own pace=0 makes it divide-by-zero (#2153)', () => {
+        renderCalc(['/tools/pace-calculator?calc=distance&pace=0-00&time=50-00&dist=999']);
+        expect(resultValue().textContent).toBe('—'); // blanked - em dash, not the stale "999"
+    });
 });
 
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
