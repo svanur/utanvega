@@ -257,19 +257,50 @@ export default function PaceCalculator() {
         }
     }, []);
 
+    // #2150: a shared link can supply all three of pace/distance/time at once, and nothing stops
+    // them from being mathematically contradictory (e.g. ?calc=distance&pace=5-00&time=50-00&
+    // dist=999 - 999 doesn't match what 50:00 @ 5:00/km implies, which is 10). That's distinct from
+    // the blank-field case the comment above already covers: here the derived field is non-blank,
+    // so the blank-check alone leaves it exactly as loaded, contradiction and all. Decision
+    // (issue #2150): correct it on load, the same way #2144 originally auto-corrected every
+    // shared link before #2147/#2148 narrowed the mount-time run to the blank case only - a shared
+    // link is meant to represent one coherent scenario, and silently showing a self-contradictory
+    // result is worse than a surprise correction. isDerivedConsistent() below compares the loaded
+    // derived value against what compute() would produce from the other two, with a tolerance wide
+    // enough to absorb the rounding formatTime/formatPace/toFixed(2) already introduce, so an
+    // already-correct value (the #2147 case, see the test above this one) still isn't recomputed.
+    function isDerivedConsistent(m: Mode, pVal: string, dVal: string, tVal: string): boolean {
+        const paceVal = parseTime(pVal);
+        const distVal = parseDistance(dVal);
+        const timeVal = parseTime(tVal);
+        if (m === 'time') {
+            if (paceVal === null || distVal === null || timeVal === null) return true; // can't check - leave to the blank/unparseable handling below
+            return Math.abs(timeVal - paceVal * distVal) < 0.02; // ~1 second, formatTime's rounding
+        }
+        if (m === 'pace') {
+            if (timeVal === null || distVal === null || distVal === 0 || paceVal === null) return true;
+            return Math.abs(paceVal - timeVal / distVal) < 0.02; // ~1 second, formatPace's rounding
+        }
+        // m === 'distance'
+        if (paceVal === null || timeVal === null || paceVal === 0 || distVal === null) return true;
+        return Math.abs(distVal - timeVal / paceVal) < 0.01; // ~1 hundredth of a km, toFixed(2)'s rounding
+    }
+
     // #2144: mode replaces the driver-pair inference entirely - switching mode never touches any
     // field value, it just changes which field compute() solves for next. Recompute immediately
     // so the newly-hidden field's state (and the result block below) reflect the new mode right
     // away, using whatever the other two fields currently hold.
     useEffect(() => {
-        // See isInitialMount's declaration above - on mount, only compute() if the derived field
-        // is actually blank (the shared-link case that needs its result filled in); if it already
-        // holds a real value, leave it exactly as loaded rather than letting compute() reformat
-        // it. Either way, never fall through to the unconditional mode-switch call below.
+        // See isInitialMount's declaration above - on mount, compute() only if the derived field
+        // is actually blank (the shared-link case that needs its result filled in, #2149) or holds
+        // a value that's internally inconsistent with the other two (#2150, see isDerivedConsistent
+        // above); if it already holds a real, consistent value, leave it exactly as loaded rather
+        // than letting compute() reformat it. Either way, never fall through to the unconditional
+        // mode-switch call below.
         if (isInitialMount.current) {
             isInitialMount.current = false;
             const derivedStr = mode === 'pace' ? paceStr : mode === 'distance' ? distanceStr : timeStr;
-            if (derivedStr.trim() === '') {
+            if (derivedStr.trim() === '' || !isDerivedConsistent(mode, paceStr, distanceStr, timeStr)) {
                 compute(mode, paceStr, distanceStr, timeStr, true);
             }
             return;

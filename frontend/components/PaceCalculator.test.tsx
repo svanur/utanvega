@@ -346,6 +346,14 @@ describe('PaceCalculator mode-change effect does not also fire on mount (#2147)'
         renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00']);
         expect(resultValue().textContent).toBe('10.00 km');
     });
+
+    // #2150: distinct from both cases above - all three fields are present (so the blank-check
+    // doesn't fire), but dist=999 contradicts what pace+time actually imply (10). Decision: correct
+    // it to the derived value on load, same as the missing-field case just above.
+    it('corrects an internally-inconsistent Distance-mode value loaded from the URL (#2150)', () => {
+        renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00&dist=999']);
+        expect(resultValue().textContent).toBe('10.00 km');
+    });
 });
 
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
