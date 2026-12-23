@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Box, Button, ButtonBase, CircularProgress, Collapse, Dialog, DialogContent, DialogTitle,
     IconButton, TextField, Tooltip, Typography, Divider, MenuItem, Select, FormControl,
@@ -73,22 +73,62 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
     const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | null>(null);
     const [includeScreenshot, setIncludeScreenshot] = useState(false);
     const [screenshotPreviewOpen, setScreenshotPreviewOpen] = useState(false);
-    const screenshotTakenRef = useRef(false);
+    // #2127: was a ref, which handleClose() reset on every close+reopen with no way to make
+    // either capture trigger below notice — a ref change doesn't re-run an effect, and
+    // switchToDetailed() only fires on an actual mode *change*, which a reopen never is (mode
+    // is already 'detailed' by then, persisted across close per #1928). State fixes both: the
+    // effect below re-runs whenever this flips back to false.
+    const [screenshotTaken, setScreenshotTaken] = useState(false);
+    // #2129: a close+reopen while a previous capture is still in flight re-fires the effect
+    // below and starts a second, overlapping captureScreenshot() call — there's no cheap way to
+    // cancel the in-flight html2canvas work itself. A ref-held generation counter, bumped each
+    // time the effect starts a new capture and snapshotted into a local at call time, lets each
+    // .then() check whether it's still the most recent capture before touching state — a ref
+    // (not state) because bumping it must never itself trigger a re-render or re-run this effect.
+    const captureGenerationRef = useRef(0);
+    // #2131: captureScreenshot() can still be in flight when the component unmounts (user
+    // navigates away mid-capture) — its eventual .then() must not call setState on an unmounted
+    // component. A ref (not state) so flipping it never itself triggers a render or re-runs an
+    // effect; set true on mount, false on unmount, and checked by the capture .then() below.
+    const isMountedRef = useRef(true);
 
-    // Auto-capture when switching to detailed mode (before user sees the form). Capturing only
-    // makes the screenshot available to preview — it is never marked for inclusion on its own;
-    // the reporter opts in explicitly via the include/exclude chip below.
-    async function switchToDetailed() {
-        if (mode === 'detailed') return;
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => { isMountedRef.current = false; };
+    }, []);
+
+    function switchToDetailed() {
         setMode('detailed');
-        if (!screenshotTakenRef.current) {
-            screenshotTakenRef.current = true;
-            setStatus('capturing');
-            const dataUrl = await captureScreenshot();
-            setScreenshotDataUrl(dataUrl);
-            setStatus('idle');
-        }
     }
+
+    // Single capture trigger for every way the form can end up showing 'detailed' mode with no
+    // screenshot yet: the toggle path's first switch into detailed, the inline path's initial
+    // mount (which starts directly in 'detailed', see useState above), and a close+reopen of
+    // either — handleClose() resets screenshotTaken without resetting mode, so a reopened
+    // detailed-mode form re-enters this effect and re-captures. Capturing only makes the
+    // screenshot available to preview — it is never marked for inclusion on its own; the
+    // reporter opts in explicitly via the include/exclude chip below.
+    useEffect(() => {
+        if (mode !== 'detailed' || screenshotTaken) return;
+        setScreenshotTaken(true);
+        setStatus('capturing');
+        const generation = ++captureGenerationRef.current;
+        void captureScreenshot().then(dataUrl => {
+            // #2129: a stale capture (started by a prior open, still in flight when a fast
+            // close+reopen started a fresher one) must not clobber the fresher result once it
+            // has already resolved — only the still-most-recent generation gets to write state.
+            if (generation !== captureGenerationRef.current) return;
+            // #2131: the component may have unmounted while captureScreenshot() was in flight —
+            // guard each setState call separately, same as the generation check above.
+            if (!isMountedRef.current) return;
+            setScreenshotDataUrl(dataUrl);
+            // Guard against a race: handleSend can finish (status 'sending' -> 'sent') while this
+            // capture is still in flight, since an inline mount or a close+reopen fires it without
+            // waiting for user input. Only fall back to 'idle' if nothing else has moved status on
+            // — otherwise this would clobber 'sent'/'sending'/'error' and hide the post-send UI.
+            setStatus(prev => (prev === 'capturing' ? 'idle' : prev));
+        });
+    }, [mode, screenshotTaken]);
 
     async function handleSend() {
         if (!message.trim()) return;
@@ -123,9 +163,13 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
                 body,
             });
             if (!res.ok) throw new Error();
+            // #2133: same unmount race as #2131's capture effect — the component may have
+            // unmounted while this fetch was in flight, so guard before touching state.
+            if (!isMountedRef.current) return;
             setStatus('sent');
             setMessage('');
         } catch {
+            if (!isMountedRef.current) return;
             setStatus('error');
         }
     }
@@ -138,7 +182,9 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
         setScreenshotDataUrl(null);
         setIncludeScreenshot(false);
         setScreenshotPreviewOpen(false);
-        screenshotTakenRef.current = false;
+        // #2127: flipping this back to false — not mode, which deliberately stays put per
+        // #1928 — is what makes the capture effect above re-run on the next open.
+        setScreenshotTaken(false);
     }
 
     return (
@@ -175,7 +221,7 @@ export default function SendTipButton({ type: _type, sx, inline = false }: SendT
                                     value={mode}
                                     exclusive
                                     size="small"
-                                    onChange={(_, v) => { if (v === 'detailed') void switchToDetailed(); else setMode('simple'); }}
+                                    onChange={(_, v) => { if (v === 'detailed') switchToDetailed(); else setMode('simple'); }}
                                 >
                                     <ToggleButton value="simple" sx={{ textTransform: 'none', fontSize: '0.75rem', py: 0.25 }}>
                                         {t('tip.modeSimple')}

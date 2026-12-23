@@ -460,6 +460,18 @@ export const HERO_THEMES: HeroTheme[] = [
         priority: 8,
     },
     {
+        id: 'þorláksmessa',
+        name: 'Þorláksmessa',
+        description: 'Minningardagur um Þorlák helga Þórhallsson biskup í Skálholti',
+        gradient: 'linear-gradient(90deg, #1b5e20 0%, #c62828 50%, #1b5e20 100%)',
+        gradientDark: 'linear-gradient(90deg, #0d3010 0%, #7a1010 50%, #0d3010 100%)',
+        headerLine: 'Þorláksmessa! 🎄',
+        tagline: 'Þorláksmessa — Fáðu þér skötu og farð´út að hlaupa',
+        showCountdown: false,
+        recurring: { month: 12, day: 23, daysBefore: 0, daysAfter: 0 },
+        priority: 15,
+    },
+    {
         id: 'aðfangadagur',
         name: 'Aðfangadagur jóla',
         description: 'Christmas Eve — December 24th. The main celebration day in Iceland.',
@@ -468,7 +480,7 @@ export const HERO_THEMES: HeroTheme[] = [
         headerLine: 'Gleðileg jól! 🎄',
         tagline: 'Aðfangadagur jóla — kveikjum á kertum og fögnum hátíð ljóssins.',
         showCountdown: false,
-        recurring: { month: 12, day: 24, daysBefore: 2, daysAfter: 0 },
+        recurring: { month: 12, day: 24, daysBefore: 0, daysAfter: 0 },
         priority: 15,
     },
     {
@@ -480,7 +492,7 @@ export const HERO_THEMES: HeroTheme[] = [
         headerLine: 'Gleðileg jól! 🎄',
         tagline: 'Jóladagur — heitt kakó, smákökur - friðsamlegur og fallegur.',
         showCountdown: false,
-        recurring: { month: 12, day: 25, daysBefore: 0, daysAfter: 1 },
+        recurring: { month: 12, day: 25, daysBefore: 0, daysAfter: 0 },
         priority: 12,
     },
     {
