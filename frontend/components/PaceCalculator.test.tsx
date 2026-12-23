@@ -346,6 +346,14 @@ describe('PaceCalculator mode-change effect does not also fire on mount (#2147)'
         renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00']);
         expect(resultValue().textContent).toBe('10.00 km');
     });
+
+    // #2150: distinct from both cases above - all three fields are present (so the blank-check
+    // doesn't fire), but dist=999 contradicts what pace+time actually imply (10). Decision: correct
+    // it to the derived value on load, same as the missing-field case just above.
+    it('corrects an internally-inconsistent Distance-mode value loaded from the URL (#2150)', () => {
+        renderCalc(['/tools/pace-calculator?calc=distance&pace=5-00&time=50-00&dist=999']);
+        expect(resultValue().textContent).toBe('10.00 km');
+    });
 });
 
 describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', () => {
@@ -372,5 +380,68 @@ describe('PaceCalculator unit toggle and Reset (unchanged behavior, per mode)', 
 
         // 5:00/km -> 5:00 * 1.60934 ~= 8:03/mi
         expect(paceField()!.value).toBe('8:03');
+    });
+});
+
+// PR #2151 review (pullrequestreview-6479323386): handleUnitToggle's compute() call above was
+// missing preserveIfDerivedHasValue=true, unlike the mode-change effect's own compute() call
+// (which has always passed it, since #2144/#2145). Without it, toggling units while sitting in
+// the "preserved, incomplete" state from the test above - mode's own field already holds a value
+// kept across an earlier mode switch, but the other two fields are still too incomplete for
+// compute() to derive anything fresh - blanked that preserved value a second time, on a toggle
+// that never touched it.
+describe('PaceCalculator unit toggle does not erase a preserved-but-incomplete result (PR #2151 review)', () => {
+    it('keeps a value preserved across a mode switch intact after a unit toggle, when the other two fields are still blank', () => {
+        renderCalc(); // Time mode (default) - Pace is an editable input here, not yet derived
+        fireEvent.change(paceField()!, { target: { value: '5:00' } });
+        // Distance and Time are both still blank - switching modes can only preserve Pace, not
+        // derive it fresh (same setup as the "mode switch preserves a value..." test above).
+
+        fireEvent.click(modeButton('Pace'));
+        expect(resultValue().textContent).toBe('5:00/km'); // preserved, per existing #2144/#2145 behavior
+
+        fireEvent.click(screen.getByRole('button', { name: 'mi' }));
+
+        // Distance/Time are still blank, so there's nothing to convert Pace from - the preserved
+        // value must simply survive the toggle unchanged, not get wiped back to blank.
+        expect(resultValue().textContent).toBe('5:00/mi');
+        expect(distanceField()!.value).toBe('');
+        expect(timeField()!.value).toBe('');
+    });
+});
+
+// #2151 review (discussion_r5032297100): the #2150 fix above (isDerivedConsistent) compares a
+// loaded triple's own values against each other, with a tolerance calibrated for a single value's
+// own formatTime/formatPace/toFixed(2) rounding. handleUnitToggle used to convert pace and
+// distance independently and leave the field `mode` treats as derived untouched (Time mode) or
+// also independently hand-rounded (Pace/Distance mode) - either way, two separately-rounded
+// converted values can disagree with each other by more than that tolerance even when nothing was
+// ever mathematically wrong, so a link shared right after a toggle got its own result silently
+// rewritten by the #2150 check on the very next load. Fixed by never hand-rounding the field
+// `mode` derives - it's recomputed fresh via compute() instead, so it's consistent by construction.
+describe('PaceCalculator unit toggle produces internally-consistent links (#2151)', () => {
+    it('does not let a reload "correct" the Time-mode result a km->mi toggle just produced', () => {
+        // Marathon distance and a non-round pace are what exposes this: 4:17/km * 42.195 km =
+        // 3:00:44. Converting pace and distance to mi independently and rounding each
+        // (formatPace to the nearest second, distance via toFixed(2)) gives 6:54/mi and 26.22 mi -
+        // which imply 3:00:55, ~11 seconds off from the untouched 3:00:44 that the old code left
+        // in place, well past isDerivedConsistent()'s ~1-second tolerance for Time mode.
+        renderCalc(['/tools/pace-calculator?calc=time&pace=4-17&dist=42.195']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'mi' }));
+
+        expect(paceField()!.value).toBe('6:54');
+        expect(distanceField()!.value).toBe('26.22');
+        const resultAfterToggle = resultValue().textContent;
+
+        // Reload: mount a fresh instance from the exact URL the toggle itself just produced (this
+        // is what sharing the link right after toggling units, then opening it again, looks like).
+        const search = locationSearch();
+        cleanup();
+        renderCalc([`/tools/pace-calculator${search}`]);
+
+        // The #2150 consistency check must find this triple consistent and leave it alone, not
+        // "correct" it to a different value than the toggle itself produced.
+        expect(resultValue().textContent).toBe(resultAfterToggle);
     });
 });

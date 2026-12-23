@@ -257,19 +257,50 @@ export default function PaceCalculator() {
         }
     }, []);
 
+    // #2150: a shared link can supply all three of pace/distance/time at once, and nothing stops
+    // them from being mathematically contradictory (e.g. ?calc=distance&pace=5-00&time=50-00&
+    // dist=999 - 999 doesn't match what 50:00 @ 5:00/km implies, which is 10). That's distinct from
+    // the blank-field case the comment above already covers: here the derived field is non-blank,
+    // so the blank-check alone leaves it exactly as loaded, contradiction and all. Decision
+    // (issue #2150): correct it on load, the same way #2144 originally auto-corrected every
+    // shared link before #2147/#2148 narrowed the mount-time run to the blank case only - a shared
+    // link is meant to represent one coherent scenario, and silently showing a self-contradictory
+    // result is worse than a surprise correction. isDerivedConsistent() below compares the loaded
+    // derived value against what compute() would produce from the other two, with a tolerance wide
+    // enough to absorb the rounding formatTime/formatPace/toFixed(2) already introduce, so an
+    // already-correct value (the #2147 case, see the test above this one) still isn't recomputed.
+    function isDerivedConsistent(m: Mode, pVal: string, dVal: string, tVal: string): boolean {
+        const paceVal = parseTime(pVal);
+        const distVal = parseDistance(dVal);
+        const timeVal = parseTime(tVal);
+        if (m === 'time') {
+            if (paceVal === null || distVal === null || timeVal === null) return true; // can't check - leave to the blank/unparseable handling below
+            return Math.abs(timeVal - paceVal * distVal) < 0.02; // ~1 second, formatTime's rounding
+        }
+        if (m === 'pace') {
+            if (timeVal === null || distVal === null || distVal === 0 || paceVal === null) return true;
+            return Math.abs(paceVal - timeVal / distVal) < 0.02; // ~1 second, formatPace's rounding
+        }
+        // m === 'distance'
+        if (paceVal === null || timeVal === null || paceVal === 0 || distVal === null) return true;
+        return Math.abs(distVal - timeVal / paceVal) < 0.01; // ~1 hundredth of a km, toFixed(2)'s rounding
+    }
+
     // #2144: mode replaces the driver-pair inference entirely - switching mode never touches any
     // field value, it just changes which field compute() solves for next. Recompute immediately
     // so the newly-hidden field's state (and the result block below) reflect the new mode right
     // away, using whatever the other two fields currently hold.
     useEffect(() => {
-        // See isInitialMount's declaration above - on mount, only compute() if the derived field
-        // is actually blank (the shared-link case that needs its result filled in); if it already
-        // holds a real value, leave it exactly as loaded rather than letting compute() reformat
-        // it. Either way, never fall through to the unconditional mode-switch call below.
+        // See isInitialMount's declaration above - on mount, compute() only if the derived field
+        // is actually blank (the shared-link case that needs its result filled in, #2149) or holds
+        // a value that's internally inconsistent with the other two (#2150, see isDerivedConsistent
+        // above); if it already holds a real, consistent value, leave it exactly as loaded rather
+        // than letting compute() reformat it. Either way, never fall through to the unconditional
+        // mode-switch call below.
         if (isInitialMount.current) {
             isInitialMount.current = false;
             const derivedStr = mode === 'pace' ? paceStr : mode === 'distance' ? distanceStr : timeStr;
-            if (derivedStr.trim() === '') {
+            if (derivedStr.trim() === '' || !isDerivedConsistent(mode, paceStr, distanceStr, timeStr)) {
                 compute(mode, paceStr, distanceStr, timeStr, true);
             }
             return;
@@ -306,20 +337,46 @@ export default function PaceCalculator() {
     };
 
     const handleUnitToggle = (_: React.MouseEvent<HTMLElement>, newUnit: 'km' | 'mi' | null) => {
-        if (!newUnit) return;
+        if (!newUnit || newUnit === unit) return;
         const pace = parseTime(paceStr);
         const dist = parseDistance(distanceStr);
+
+        // #2151 review (discussion_r5032297100): converting pace AND distance independently here,
+        // regardless of `mode`, rounds both to their own precision (formatPace to the nearest
+        // second, distance via toFixed(2)) - even when they started out perfectly consistent,
+        // converting both by the same factor and then rounding each separately can leave them
+        // inconsistent with each other by more than isDerivedConsistent()'s tolerance (that
+        // tolerance was calibrated for a single value's own rounding, not for two independently-
+        // rounded converted values compounding). A shared link produced right after a toggle could
+        // then get silently "corrected" on reload to a value different from what the toggle itself
+        // produced. Fix: convert only the two fields `mode` treats as given (never the field mode
+        // derives), then recompute the derived field fresh via compute() so it's consistent by
+        // construction instead of independently converted-and-rounded. timeStr is unit-independent
+        // and never needs converting, but still gets recomputed via compute() when mode === 'time'
+        // for the same reason - exact consistency by construction, not by hoping two independent
+        // roundings happen to agree. Passes preserveIfDerivedHasValue=true below (PR #2151 review,
+        // vercel[bot] on pullrequestreview-6479323386): if the other two fields are still
+        // incomplete (the #2144/#2145 "preserved, incomplete" state - mode's own field already
+        // holds a value typed before an earlier mode switch, preserved rather than blanked),
+        // compute() can't derive a fresh value here either, and without this flag its blank-check
+        // would erase that preserved value a second time, on a unit toggle that never touched it.
+        let newPaceStr = paceStr;
+        let newDistanceStr = distanceStr;
 
         if (newUnit === 'mi' && unit === 'km') {
             // #2116: `if (dist)` treated a literal 0 distance the same as absent, skipping the
             // conversion - dist === 0 is a real value here (see parseDistance()) and must convert too.
-            if (dist !== null) setDistanceStr((dist / MI_TO_KM).toFixed(2));
-            if (pace) setPaceStr(formatPace(pace * MI_TO_KM));
+            if (mode !== 'distance' && dist !== null) newDistanceStr = (dist / MI_TO_KM).toFixed(2);
+            if (mode !== 'pace' && pace) newPaceStr = formatPace(pace * MI_TO_KM);
         } else if (newUnit === 'km' && unit === 'mi') {
-            if (dist !== null) setDistanceStr((dist * MI_TO_KM).toFixed(2));
-            if (pace) setPaceStr(formatPace(pace / MI_TO_KM));
+            if (mode !== 'distance' && dist !== null) newDistanceStr = (dist * MI_TO_KM).toFixed(2);
+            if (mode !== 'pace' && pace) newPaceStr = formatPace(pace / MI_TO_KM);
         }
+
         setUnit(newUnit);
+        setPaceStr(newPaceStr);
+        setDistanceStr(newDistanceStr);
+        compute(mode, newPaceStr, newDistanceStr, timeStr, true);
     };
 
     const handlePreset = (km: number) => {
