@@ -835,6 +835,10 @@
             }
         },
         "changelog": {
+            "v1_19_5": {
+                "title": "Hlaupatól til að reikna hraða endurhanað",
+                "description": "Notandi velur nú hvaða gildi á að reikna út — hraða, vegalengd eða tíma."
+            },
             "v1_19_4": {
                 "title": "Merki(tag) birt á viðburðum og í töflum, auk endurhannaðrar merkjasíðu í stjórnborði",
                 "description": "Viðburðir með merki birta þau nú sem flögur í viðburðalistanum — bæði í spjalda- og töfluyfirliti, með „+N“ flögu þegar merkin eru mörg. Merki eru einnig á síðu viðburðar. Með því að smella á merki er farið beint í lista fyrir það merki. Í stjórnborði fær hvert merki sína eigin síðu sem sýnir hvaða hlaupaleiðir og viðburðir bera það. Merkjalistinn sýnir nú fjölda viðburða fyrir hvert merki."
@@ -844,7 +848,7 @@
                 "description": "Nú er hægt að velja margar staðsetningar í senn á staðsetningasíðunni og fara beint í sameinaðan hlaupaleiðalista fyrir þær allar. Síun eftir staðsetningu á viðburðasíðunni er núna jafn snjöll og á hlaupaleiðum og tekur einnig til undirstaðsetninga. Kortasíður passa núna svæðamörk réttilega við allar undirstaðsetningar, ekki bara svæðið sjálft. Valstikan á staðsetningasíðunni er núna alltaf föst við botn skjásins og birtist ekki undir uppsetningarborðanum. Merki styrktaraðila flæða ekki lengur út fyrir á litlum skjám og eru nú með snertiflöt sem er að minnsta kosti 44px."
             },
             "v1_19_2": {
-                "title": "Merki á viðburði, opið fyrir skráningu og deilanleg röðun",
+                "title": "Nú er hægt að setja merki á viðburði, opið fyrir skráningu",
                 "description": "Nú er hægt að merkja(tag) viðburði í stjórnborði, og viðburðasíðan birtir merkin sem nú er hægt að sía eftir. Nýtt í ítarlegu leitinni: „Opið fyrir skráningu“, birtir aðeins viðburði með opna skráningu. Röðun viðburðalistans er nú vistuð í vefslóðinni, svo deild slóð haldi valinni röðun. Litir á merkjaflögum í stjórnborði og á viðburðasíðunni fylgja nú þemanu í stað hvíts litar."
             },
             "v1_19_1": {

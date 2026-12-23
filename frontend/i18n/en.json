@@ -835,6 +835,10 @@
             }
         },
         "changelog": {
+            "v1_19_5": {
+                "title": "Pace calculator redesigned with explicit mode selection, plus a new Þorláksmessa hero theme",
+                "description": "The pace calculator now lets you choose directly which value to solve for — pace, distance, or time — instead of guessing it from which fields you've filled in, along with a long list of correctness fixes for shared links, unit conversion, and zero-value edge cases. The site also got a new Þorláksmessa hero banner for December 23rd, and the Christmas Eve and Christmas Day banners now show only on their exact day instead of bleeding into neighboring days."
+            },
             "v1_19_4": {
                 "title": "Event tags now shown on cards, tables, and details, plus a revamped Tags admin page",
                 "description": "Tagged events now display their tags as clickable chips on the events list — in both card and table view, with a tidy \"+N\" when there are several — and on each event's own details page; clicking a tag jumps straight to the matching filtered list. In admin, Tags moved from a popup dialog to its own page per tag, showing exactly which trails and events carry it, and the Tags list now shows an event count alongside the trail count."
