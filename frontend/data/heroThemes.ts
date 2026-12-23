@@ -492,7 +492,7 @@ export const HERO_THEMES: HeroTheme[] = [
         headerLine: 'Gleðileg jól! 🎄',
         tagline: 'Jóladagur — heitt kakó, smákökur - friðsamlegur og fallegur.',
         showCountdown: false,
-        recurring: { month: 12, day: 25, daysBefore: 0, daysAfter: 1 },
+        recurring: { month: 12, day: 25, daysBefore: 0, daysAfter: 0 },
         priority: 12,
     },
     {
